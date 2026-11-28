@@ -40,6 +40,9 @@ func CaptureLinux(ctx context.Context, source string, enabled bool) (securityinv
 		capture.Reason = "disabled_by_policy"
 		return capture, nil
 	}
+	if source == "php_runtime" && os.Getenv("AICEBERG_AGENT_PHP_RUNTIME_SNAPSHOT") == "true" {
+		return captureFromPHPRuntimeSnapshot(ctx, capture)
+	}
 	queryCtx, cancel := context.WithTimeout(ctx, timeBudget)
 	defer cancel()
 	var result observation
@@ -60,6 +63,10 @@ func CaptureLinux(ctx context.Context, source string, enabled bool) (securityinv
 		capture.Reason = coverageReason(queryCtx, err)
 		return capture, nil
 	}
+	return withLinuxObservation(capture, result, partialReason), nil
+}
+
+func withLinuxObservation(capture securityinventory.Capture, result observation, partialReason string) securityinventory.Capture {
 	capture.Coverage, capture.Items = "complete", result.items
 	if result.partial {
 		capture.Coverage, capture.Reason = "partial", partialReason
@@ -67,7 +74,7 @@ func CaptureLinux(ctx context.Context, source string, enabled bool) (securityinv
 			capture.Reason = "collector_error"
 		}
 	}
-	return capture, nil
+	return capture
 }
 
 func linuxCapture(source, instance string) securityinventory.Capture {

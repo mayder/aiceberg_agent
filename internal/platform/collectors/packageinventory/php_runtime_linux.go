@@ -101,7 +101,7 @@ func (s *phpRuntimeScan) observe(ctx context.Context, pidDir string) (securityin
 		return empty, nil
 	}
 	ns, err := os.Stat(filepath.Join(pidDir, "ns", "mnt"))
-	if err != nil || !os.SameFile(ns, s.namespace) {
+	if err != nil {
 		return empty, err
 	}
 	root, err := os.Stat(filepath.Join(pidDir, "root"))
@@ -119,6 +119,10 @@ func (s *phpRuntimeScan) observe(ctx context.Context, pidDir string) (securityin
 		return empty, err
 	}
 	if !before.Mode().IsRegular() {
+		return empty, errPHPMissingVersion
+	}
+	privateMount := !os.SameFile(ns, s.namespace)
+	if privateMount && !matchesHostPHPExecutable(binaryPath, before) {
 		return empty, errPHPMissingVersion
 	}
 	for _, seen := range s.seen[binaryPath] {
@@ -142,7 +146,7 @@ func (s *phpRuntimeScan) observe(ctx context.Context, pidDir string) (securityin
 		return empty, errPHPMissingVersion
 	}
 	linked, err := os.Stat(path)
-	if err != nil || !os.SameFile(linked, before) {
+	if err != nil || !os.SameFile(linked, before) || (privateMount && !matchesHostPHPExecutable(binaryPath, before)) {
 		return empty, errPHPMissingVersion
 	}
 	s.seen[binaryPath] = append(s.seen[binaryPath], before)
@@ -151,6 +155,13 @@ func (s *phpRuntimeScan) observe(ctx context.Context, pidDir string) (securityin
 		InstallationID: hex.EncodeToString(id[:]), Operation: "present", Ecosystem: "php_runtime",
 		NativeName: name, NativeVersion: version, Architecture: arch, SAPI: sapi,
 	}, nil
+}
+
+// A service can have a private mount namespace while running a host executable.
+// Require the same executable inode in the host view before accepting it.
+func matchesHostPHPExecutable(path string, executable os.FileInfo) bool {
+	host, err := os.Stat(path)
+	return err == nil && os.SameFile(host, executable)
 }
 
 func packageFileUnchanged(file *os.File, before os.FileInfo) error {

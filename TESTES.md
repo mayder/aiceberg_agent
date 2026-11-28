@@ -1551,6 +1551,29 @@ Em Linux arm64, o teste de metadados reconheceu a alteração pelo
 `ctime` quando o `mtime` era antigo.
 
 ### Encaminhamento de inventário pelo HUB
+No ensaio do coletor local, uma imagem Bookworm arm64 existente e sem
+rede executou um processo PHP real. O comando gravou uma observação
+como root com grupo de leitura do Agente. A visão do Agente consumiu a
+SAPI CLI como usuário sem privilégios. O mesmo usuário foi recusado
+ao tentar gerar o arquivo. A regressão de namespace simulou o layout
+do FPM com a mesma raiz e o mesmo executável e recusou inode divergente.
+As fixtures cobrem observação vencida ou futura, modo gravável por grupo,
+link simbólico, escopo divergente, duplicidade e cobertura inconsistente.
+Ainda é necessária a execução da unidade com o FPM real do Inspect.
+
+No ensaio de compatibilidade com o Web, o mesmo binário Linux capturou
+PHP CLI, e o produtor Go emitiu uma página completa e uma página sem
+cobertura após tornar o arquivo de observação indisponível. As páginas
+saíram do teste `TestPHPRuntimeSnapshotNativeEntrypoint` com
+`AICEBERG_TEST_PHP_RUNTIME_WEB_RECEIPT=true` e foram entregues ao teste
+`testLocalPhpRuntimeSnapshotPagesKeepInventoryWhenObservationDisappears`,
+com `AICEBERG_TEST_PHP_RUNTIME_WEB_PAGES` apontando para o array JSON.
+O controlador Yii2 autenticou a origem, rejeitou o vínculo de outro
+cliente e manteve a instalação e o sinal do SOC após a revisão sem
+cobertura. O ensaio usou SQLite em memória e um contêiner sem rede
+com PHP real. A revisão sem cobertura atualizou o estado sem substituir
+a revisão aceita.
+
 
 `RUN_SECURITY_INVENTORY_HUB_WEB=true AICEBERG_WEB_ROOT=<checkout-web> go test -race ./internal/interfaces/hub -run TestSecurityInventoryHubToWebRoundTrip`
 exercita os dois trechos HTTPS, o proxy Go e as rotas Yii2 reais em

@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh local PHP runtime inventory
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=10min
+AccuracySec=30s
+Unit=aiceberg-php-runtime-snapshot.service
+
+[Install]
+WantedBy=timers.target

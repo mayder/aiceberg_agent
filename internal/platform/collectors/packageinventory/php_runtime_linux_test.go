@@ -7,9 +7,52 @@ import (
 	"encoding/hex"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestPHPRuntimeObservesSameHostExecutableInPrivateMountNamespace(t *testing.T) {
+	dir := t.TempDir()
+	proc := filepath.Join(dir, "process")
+	if err := os.MkdirAll(filepath.Join(proc, "ns"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	binary := filepath.Join(dir, "php-fpm8.4")
+	data := make([]byte, 32)
+	copy(data, "\x7fELF")
+	data[5], data[18] = 1, 183
+	data = append(data, []byte("\x00X-Powered-By: PHP/8.4.27\x00")...)
+	for path, body := range map[string][]byte{
+		binary: data, filepath.Join(proc, "ns", "mnt"): nil, filepath.Join(dir, "host-mnt"): nil,
+	} {
+		if err := os.WriteFile(path, body, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(dir, filepath.Join(proc, "root")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(binary, filepath.Join(proc, "exe")); err != nil {
+		t.Fatal(err)
+	}
+	namespace, err := os.Stat(filepath.Join(dir, "host-mnt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scan := phpRuntimeScan{namespace: namespace, root: root, budget: maxPHPRead, seen: make(map[string][]os.FileInfo)}
+	item, err := scan.observe(context.Background(), proc)
+	if err != nil || item.SAPI != "fpm" || item.NativeVersion != "8.4.27" {
+		t.Fatalf("host FPM in private mount namespace not observed: %+v, %v", item, err)
+	}
+	if matchesHostPHPExecutable(binary, namespace) {
+		t.Fatal("different executable inode was accepted")
+	}
+}
 
 func TestPHPRuntimeBinaryEvidence(t *testing.T) {
 	data := make([]byte, 64*1024-8)

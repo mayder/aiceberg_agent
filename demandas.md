@@ -1595,3 +1595,7 @@ Recibo: docs/evidence/telemetry-delivery-20261125.md.
   portáteis, coleta assinada de imagens containerd na frota e software dentro
   dos containers. Declarar cobertura ausente onde não há fonte.
 - [ ] Validar o fluxo completo em piloto assinado com orçamento de frota.
+- [x] Entregar o coletor local opcional de observações PHP e testar a leitura
+  pelo Agente sem privilégios, com verificação de origem e frescor.
+- [ ] Publicar candidata assinada com o coletor e qualificar a unidade com
+  o FPM real do primeiro ativo do Inspect.

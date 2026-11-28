@@ -377,6 +377,40 @@ imagem em tarefa ativa com referência por digest e manifesto local de
 plataforma. Para reverter a coleta, desligar o opt-in de inventário de
 contêineres e preservar os checkpoints.
 
+### Coleta de PHP em execução no Linux
+
+Quando a conta do Agente não puder ler os executáveis ativos em `/proc`,
+usar o coletor local do instalador Linux assinado. A instalação padrão
+continua sem esse serviço. No ativo autorizado:
+
+1. Validar a assinatura do pacote. Copiar `aiceberg-php-runtime-snapshot`
+   para `/usr/local/libexec/aiceberg-php-runtime-snapshot` com proprietário
+   `root:root` e modo `0755`. O diretório e o binário devem ser graváveis
+   apenas pela administração do host.
+2. Instalar as unidades `aiceberg-php-runtime-snapshot.service` e
+   `aiceberg-php-runtime-snapshot.timer` do pacote. Configurar `Group=`
+   em um drop-in da unidade de serviço para um grupo já autorizado a
+   ler a evidência no host e ao qual pertença a conta do Agente.
+3. Recarregar a configuração do systemd e executar uma vez a unidade
+   `aiceberg-php-runtime-snapshot.service`. Conferir proprietário e modos
+   `0750` no diretório e `0640` no arquivo em
+   `/run/aiceberg-php-runtime/capture.json`. Conferir cobertura sem
+   copiar o conteúdo para logs. Ativar o timer somente após essa prova.
+4. Definir `AICEBERG_AGENT_PHP_RUNTIME_SNAPSHOT=true` no Agente do piloto.
+   Manter os opt-ins de inventário e de pacotes e a autorização
+   `php_runtime/host`. Conferir no backend a revisão aceita, as SAPIs e
+   o horário original da observação. Conferir também a continuidade das
+   métricas e do inventário de pacotes.
+
+O serviço lê `/proc` com capacidades restritas ao seu processo, sem
+rede externa ou fila própria. O timer atualiza o arquivo a cada dez
+minutos por substituição atômica. O Agente recusa arquivos vencidos
+há mais de vinte minutos, com vínculo divergente ou editáveis fora do
+serviço. O arquivo guarda uma única observação, em `/run`.
+No rollback, desligar o timer, esperar eventual execução em andamento
+e retirar o opt-in no Agente. Preservar o checkpoint e a evidência
+aceita no backend.
+
 ### Qualificação do inventário do Registro Windows
 
 Em Windows x64 autorizado, usar um host com aplicações cadastradas

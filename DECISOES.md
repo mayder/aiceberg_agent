@@ -52,6 +52,23 @@ Referências:
 
 ## Decisões
 
+### DEC-20261128-08 - Separar a leitura privilegiada do inventário PHP
+
+- Status: aceita para implementação e laboratório. Ativação é decisão do piloto.
+- Contexto: o Agente 70 do Inspect recebeu os pacotes via dpkg. Sua conta não
+  conseguiu ler os processos PHP, e o FPM do host usa namespace de montagem
+  privado.
+- Decisão: oferecer unidade systemd opcional com binário dedicado, sem
+  rede externa, prazo curto e saída normalizada em arquivo root:grupo.
+  O Agente continua sem os privilégios do coletor e mantém a autorização
+  existente por superfície. Em namespace de montagem diferente, exigir
+  a mesma raiz e o mesmo inode do executável visto pelo host.
+- Consequência: a ausência, a adulteração ou o vencimento da observação
+  não podem produzir cobertura completa pelo novo caminho.
+- Rollback: desligar o timer e remover a seleção do arquivo no ambiente
+  do Agente. A configuração direta e o checkpoint anterior permanecem válidos.
+- Referências: `RUNBOOK.md` e ensaio Linux em `TESTES.md`.
+
 ### DEC-20261106-01 - Reconciliar PKG-134 e separar entrega operacional
 
 - Status: aceita para planejamento; reconciliação na main autorizada pelo usuário.
