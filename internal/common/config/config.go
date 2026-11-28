@@ -83,6 +83,8 @@ type Config struct {
 	HubURL                             string
 	HubToken                           string
 	HubListenAddr                      string
+	HubInventoryProxy                  bool
+	HubInventoryLoopbackProxy          bool
 	SkipBootstrap                      bool
 	OSLogEnabled                       bool
 	OSLogFiles                         []string
@@ -400,6 +402,8 @@ func Load(configPath string) (Config, error) {
 		HubURL:                             getenv("HUB_URL", ""),
 		HubToken:                           getenv("HUB_TOKEN", ""),
 		HubListenAddr:                      getenv("HUB_LISTEN_ADDR", ""),
+		HubInventoryProxy:                  boolEnv("HUB_SECURITY_INVENTORY_PROXY_ENABLED", false),
+		HubInventoryLoopbackProxy:          boolEnv("HUB_SECURITY_INVENTORY_TRUST_LOOPBACK_PROXY", false),
 		SkipBootstrap:                      strings.ToLower(getenv("SKIP_BOOTSTRAP", "")) == "true",
 		OSLogEnabled:                       strings.ToLower(getenv("OSLOG_ENABLED", "")) == "true",
 		OSLogFiles:                         splitCsv(getenv("OSLOG_FILES", "")),

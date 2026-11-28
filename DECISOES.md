@@ -819,3 +819,137 @@ Somente HUB normaliza a chave de agrupamento de claims v1 individualmente verifi
 ### Sujeito legado de agrupamento —26/11/2026
 
 IDs opcionais seguem o contrato PHP já existente;ausência não vira zero na assinatura. Token original,host/instalação e IDs presentes delimitam o sujeito;sem sujeito estável ou HMAC inválido mantém separação original. Contagens transitórias dos motivos reutilizam inspector,outbox e retenção existentes;nenhum dado bruto é persistido. Rollbackrc.4 preserva toda outbox.
+
+## DEC-20261128-01 — Fonte Linux do inventário de segurança
+
+A captura usa os gestores nativos em diretórios do host, com prazo de cinco
+segundos por origem, limite de quatro MiB de saída e conferência da base
+antes e depois da consulta. A habilitação exige a autorização de coleta e
+preserva a trava local de pacotes. A chave de instalação usa origem, nome
+nativo e arquitetura. Famílias conhecidas de kernel que mantêm versões em
+paralelo usam também o EVR. Uma identidade ambígua torna a cobertura
+parcial, preservando presença anterior no consumidor. Os rótulos de SAPI
+identificam pacotes de distribuição conhecidos. A inspeção de processos,
+containers e instalações portáteis depende de fontes próprias.
+
+A captura fica fora dos snapshots de métricas e compartilha apenas a
+leitura limitada do processo de consulta com a descoberta de remoções.
+A ativação e o rollback da futura captura agendada usam a política de
+inventário e preservam a coleta legada.
+
+## DEC-20261128-02 — Checkpoint do produtor de inventário
+
+Cada vínculo autorizado mantém um checkpoint Bolt próprio, com a presença
+aceita e uma coleção em trânsito. O ciclo tenta entregar o pendente antes
+de voltar a consultar os gestores de pacotes. Revisão e páginas são
+persistidas juntas. A confirmação terminal atualiza a presença somente
+para uma coleção completa. Falha de entrega conserva páginas e digest.
+A observação parcial consome revisão sem substituir presença. A próxima
+captura completa usa baseline se a sequência estiver interrompida.
+
+Reabrir o estado exige o mesmo vínculo de cliente, agente, ativo,
+superfície e geração. Perda do arquivo ou conflito de revisão exige
+reconciliação no plano de controle. O transporte exige HTTPS verificado,
+usa a identidade do Agente e conserva a rota exclusiva do HUB no modo
+relay. No rollback do futuro worker, parar o ciclo e manter o checkpoint
+para retomar a coleção ou substituir a geração autorizada.
+
+## DEC-20261128-03 — Agendamento do inventário Linux
+
+O bootstrap executa o ciclo Linux fora do loop de métricas, com fase
+inicial distribuída. Cada rodada revalida o plano autorizado e processa
+até quatro vínculos por dois minutos. No ciclo normal, a consulta de
+pacotes ocorre até uma vez por hora por superfície. O checkpoint registra a última
+observação, inclusive quando a presença permaneceu igual. Após oito horas
+sem alteração, um delta vazio atualiza o frescor. Falha de rede mantém
+as páginas e volta ao envio antes de executar outra coleta.
+
+Ativar somente com os opt-ins locais do worker e da coleta de pacotes.
+O Web controla os vínculos e a geração, e o caminho do relay permanece
+exclusivo pelo HUB. Os arquivos da geração anterior ficam disponíveis
+para auditoria e recuperação autorizada. O rollback para a rotina antiga
+desliga o worker e preserva os checkpoints.
+
+## DEC-20261128-04 — Encaminhamento do inventário pelo HUB
+
+O relay conserva sua credencial e identidade no Web. O HUB assina método,
+rota, consulta, identidade, autorização, reivindicação e corpo. O Web
+confere o HUB pai ativo sob trava do cadastro. O proxy fica desabilitado
+por padrão e aceita somente as três rotas do inventário. Para terminação
+TLS no mesmo host do HUB, a confiança no marcador HTTPS exige opt-in,
+listener em loopback e peer em loopback. Reverter desabilita as rotas e
+mantém as páginas pendentes no checkpoint.
+
+## DEC-20261128-05 — Registro do Windows no inventário de segurança
+
+A superfície host do Windows usa somente os registros de desinstalação do
+HKLM. A identidade deriva do hash da vista e da subchave. A captura envia
+nome, versão e editor, relata arquitetura e build do host, e mantém a
+arquitetura binária da instalação como desconhecida. A captura é somente
+leitura, sem expandir variáveis ou consultar comandos de desinstalação.
+O prazo é de cinco segundos e a enumeração é limitada por vista. Chaves
+mudando durante a leitura, metadados inválidos e vistas indisponíveis
+impedem uma coleta completa. No ARM64, a vista de 32 bits depende da
+arquitetura do processo e a cobertura permanece incompleta.
+
+O ciclo mantém as mesmas autorizações locais e remotas do Linux. A
+cobertura se aplica a registros de aplicações no escopo do HKLM. Outros
+perfis de usuário, PHP portátil, processos ativos e containers exigem
+fontes próprias. O rollback desliga o ciclo e mantém os checkpoints.
+
+## DEC-20261128-06 — Observação de executáveis PHP no Linux
+
+A superfície php_runtime observa executáveis PHP reconhecidos em processos
+do mesmo namespace de montagem e raiz do Agente. Usa o arquivo apontado
+pelo procfs, incluindo o executável ainda aberto após substituição. Lê o
+marcador de versão gravado no ELF e o tipo de máquina. A classe de SAPI
+vem do nome canônico do executável, sujeita à homologação por SAPI.
+A identidade combina caminho e conteúdo em hash local. A coleta envia
+somente hash, nome canônico, versão, arquitetura e classe de SAPI.
+Nenhum binário encontrado é executado. O orçamento usa cinco segundos,
+8.192 entradas, 32 MiB por executável e 64 MiB por ciclo.
+
+A observação se limita a executáveis reconhecidos no escopo visível do
+Agente. Módulos Apache, binários renomeados, outros namespaces, Windows
+e exposição externa têm critérios de cobertura próprios. Erro de acesso,
+limite ou versão sem evidência impede uma coleção completa. O Web mantém
+o vínculo opt-in por superfície e o ciclo deixa a coleta legada intacta.
+
+## DEC-20261128-07 — Superfície Docker do inventário de segurança
+
+O vínculo container_inventory/docker tem geração e projeção próprias.
+O Agente requer os opt-ins locais do inventário e a permissão adicional
+do Docker. Consulta somente GET /containers/json no socket configurado
+localmente, com cinco segundos, 500 registros e quatro MiB. Usa a
+referência canônica do repositório, o manifesto da plataforma e o hash
+do ID do container. Registros fora do escopo ativo são ignorados.
+Config digest sem manifesto declara cobertura incompleta e mantém o
+conjunto aceito. O Agente não coleta labels, nomes dos containers,
+comandos ou mounts para a projeção.
+
+Mudança de daemon exige revisão do vínculo e de sua geração. O namespace
+do vínculo representa o daemon Docker local, com o mesmo isolamento por
+cliente, Agente e ativo do inventário. Docker configurado assim prova a
+presença do manifesto. Software no filesystem do container, PHP em
+execução dentro do container e namespaces de containerd/Kubernetes
+requerem coleta própria. Rollback desabilita o opt-in e preserva o estado.
+
+## Superfície containerd do inventário de segurança
+
+A unidade de autorização é `container_inventory/containerd.<namespace>`.
+O namespace autorizado precisa coincidir com a configuração local, pois
+reutilizar um vínculo em outro namespace poderia retirar as presenças
+anteriores indevidamente. O caminho consulta tarefas, contêineres e
+conteúdo exclusivamente pelo socket local. Um manifesto imutável e sua
+configuração precisam ter o SHA-256 conferido para a imagem entrar na
+observação de presença. A cobertura incompleta preserva a projeção.
+
+## Agendamento por mudança da base de pacotes Linux
+
+O worker usa os metadados locais das bases suportadas de dpkg e RPM
+para antecipar uma coleta autorizada. O debounce é de dois minutos
+desde a última mudança. O checkpoint de observação evita que o Agente
+repita a mesma coleta depois de reiniciar. A consulta completa
+existente é quem confirma presença, remoção e cobertura. Retentativas
+de entrega mantêm a prioridade e o próprio intervalo. Fontes sem
+metadados de base confiáveis seguem o agendamento periódico.

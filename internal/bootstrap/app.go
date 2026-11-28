@@ -72,6 +72,8 @@ func Run(ctx context.Context, cfg config.Config, log logger.Logger) error {
 	outboxRepo := repositories.NewOutboxRepositoryWithNotify(store, notify)
 	prefStore := prefs.NewStore(cfg.PrefsPath)
 	_, _ = prefStore.Load()
+	stopInventory := startSecurityInventory(ctx, cfg, log)
+	defer stopInventory()
 
 	pruneOpts := outbox.PruneOptions{MaxPerAgent: 10}
 	if mode == "hub" {

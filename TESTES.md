@@ -1495,3 +1495,138 @@ antes de encaminhar o resultado. As rotas ficam ausentes sem o opt-in.
 Gerador oficial semIDs comhost/instalação e somentehost aceito por PHP real e agrupadorGo;host diferente permanece separado. Ausência difere de zero,sem sujeito é conservador;alteração do sujeito rejeitada pelo PHP. Snapshot copia contagens para impedir mutação externa. Testes race focados incluídos no gate normal.
 
 Recibo de publicação e limites do piloto: docs/evidence/telemetry-delivery-20261125.md. rc.5/cfg77 confirmada apenas no HUB84; fila ainda sem normalização, verificador local conservador em800/800claims, sem atribuir esse motivo à API. Windows585 adiado pelo titular; sem fechamento de recuperação.
+
+## Captura Linux de inventário de segurança — 28/11/2026
+
+`go test ./internal/domain/securityinventory ./internal/platform/collectors/packageinventory ./internal/platform/collectors/packageretirement`
+verifica contrato e parser, com EVR, arquitetura, rótulos de SAPI de
+pacotes, upgrade, instalações paralelas, ambiguidade e truncamento.
+No laboratório Linux arm64, os testes com dpkg e RPM reais geraram
+páginas válidas para 173 e 115 instalações em cerca de 12 e 64 ms de
+captura, respectivamente. Os JSONs somaram 36.731 e 28.131 bytes. O
+teste Linux do limite de saída e os testes nativos da descoberta de
+remoções em bases descartáveis também passaram. São medições de imagens
+descartáveis, sem qualificação de consumo sustentado ou de entrega na
+frota.
+
+Na revisão de fechamento, o coletor foi recompilado para Linux arm64 e
+executado em uma imagem Debian Bookworm já disponível, com rede desativada.
+O dpkg retornou 173 instalações em 5,4 ms e uma página de 40.999 bytes.
+O teste também observou uma SAPI CLI de um processo PHP ativo na imagem.
+O bootstrap e o coletor Windows compilaram para amd64. A prova do registro
+Windows e a execução instalada no piloto continuam pendentes.
+
+Na qualificação de SAPIs, o mesmo coletor observou três processos reais
+na imagem Debian arm64 descartável: CLI 8.3.36, FPM 8.2.36 e CGI 8.2.36.
+O teste conferiu a identidade e a versão de cada SAPI na mesma coleta
+com cobertura completa. FPM e CGI escutaram em sockets Unix temporários.
+O aceite instalado ainda exige observar as SAPIs utilizadas no piloto.
+
+### Retomada do produtor de inventário
+
+O teste de ciclo local usa HTTPS e Bolt para interromper a segunda
+página com HTTP 503. A reabertura reenvia os mesmos bytes, sem nova
+captura, e só avança o checkpoint após a confirmação da coleção.
+Também verifica instalação, atualização e remoção em delta, recuperação
+por baseline, limite de paginação, escopo do arquivo e ausência de
+fallback direto no relay. A API do ensaio é uma fixture HTTP.
+O mesmo ensaio confirma a descoberta do vínculo, a reivindicação com
+o identificador persistido após reinício e a recusa de uma reivindicação
+diferente para a mesma geração.
+
+### Agendamento no bootstrap Linux
+
+Os quatro testes `TestSecurityInventoryScheduler*` passaram no laboratório
+Linux arm64. Cobrem o plano autorizado e os dois opt-ins locais,
+calendário preservado após reinício, delta vazio de frescor, retry da
+mesma coleção após falha e bloqueio de geração reivindicada com estado
+perdido. O ensaio nativo coletou 173 instalações via dpkg e entregou o
+baseline pelo ciclo agendado com uma API de teste.
+
+`TestSecurityInventorySchedulerDebouncesLocalChangesAcrossRestart`
+confirma um único delta depois de dois minutos sem nova alteração,
+mesmo com reinício durante a espera. O ensaio de retry confirma que
+a mudança local não antecipa a reentrega de uma coleção pendente.
+Em Linux arm64, o teste de metadados reconheceu a alteração pelo
+`ctime` quando o `mtime` era antigo.
+
+### Encaminhamento de inventário pelo HUB
+
+`RUN_SECURITY_INVENTORY_HUB_WEB=true AICEBERG_WEB_ROOT=<checkout-web> go test -race ./internal/interfaces/hub -run TestSecurityInventoryHubToWebRoundTrip`
+exercita os dois trechos HTTPS, o proxy Go e as rotas Yii2 reais em
+SQLite em memória. O fluxo lista o vínculo, reivindica a geração,
+armazena um baseline de 501 instalações em duas páginas fora de ordem,
+confirma retry idempotente e reduz a projeção para 500 por delta.
+O mesmo ensaio autoriza um vínculo containerd e repete uma página de
+cobertura indisponível. O Web confirma `coverage_only` nas duas entregas
+e conserva as 500 instalações RPM.
+Os testes focados validam os limites do proxy e a assinatura compartilhada.
+
+### Captura do registro Windows no inventário de segurança
+
+Os testes de identidade exercitam a estabilidade entre mudança de versão,
+nome ou editor, a separação entre subchaves e vistas, e a recusa de metadados
+inválidos. A compilação cruzada qualifica o coletor e o vínculo no bootstrap.
+A captura nativa, as condições de acesso e concorrência do registro e o
+orçamento de CPU, memória e I/O ainda precisam de ensaio Windows.
+
+Os testes portáveis verificam que subchaves sem nome de exibição
+consomem o mesmo limite de 4.096 entradas compartilhado pelas duas
+visões, e que o cancelamento impede iniciar a segunda leitura.
+`TestNativeWindowsSecurityInventoryViews` é o gate de leitura em host
+x64 autorizado. Com `AICEBERG_SECURITY_INVENTORY_NATIVE_FIXTURE=windows_registry`
+e aplicativos cadastrados em ambas as visões de HKLM, compara os
+identificadores da captura completa com as duas leituras independentes.
+O log registra somente contagens, versão do Windows e duração.
+`./check.sh` passou no macOS e o executável de testes compilou para
+Windows amd64. A execução nativa permanece pendente.
+
+### Observação de executável PHP em Linux
+
+O teste sintético exercita marcador dividido entre blocos, versão nativa,
+arquitetura, hash e conflito de versões. O teste de integração opcional
+`TestPHPRuntimeNativeCapture` observa via procfs um processo que o
+ambiente de teste iniciou e compara a versão fornecida em
+`AICEBERG_TEST_PHP_RUNTIME_VERSION`. No Linux arm64, o ensaio leu PHP
+8.3.36 CLI do processo real em cápsula descartável sem rede. FPM, CGI
+e medições representativas de produção ainda precisam de homologação.
+
+### Inventário de imagens Docker
+
+As provas focadas verificam limites de resposta e itens, consulta
+somente leitura, separação dos vínculos Docker/host, opt-ins locais e
+diferença entre o digest de configuração, índice e manifesto da
+plataforma. O ensaio opcional `TestDockerSecurityInventoryNative`
+valida o manifesto retornado pelo daemon local para um container PHP
+descartável sem rede. O ensaio não qualifica pacotes internos do
+container, containerd ou o consumo sustentado na frota.
+
+`TestSecurityInventorySchedulerReportsContainerdCoverage` passou em
+Linux arm64. O teste verifica a geração autorizada, o escopo e uma
+página sem instalações, com `unsupported` ou `disabled_by_policy`
+conforme o opt-in local.
+
+### Inventário de imagens containerd por namespace
+
+Em Linux arm64, as fixtures exercitam tarefas ativas e paradas,
+duas instalações do mesmo manifesto, digest de conteúdo alterado,
+índice multiplataforma, tags mutáveis, listagem truncada e concordância
+do namespace local com o vínculo autorizado. O limite de saída foi
+verificado pelo mesmo caminho `io.Copy` usado pelos subprocessos Go.
+O transporte pelo HUB é exercitado separadamente com um manifesto
+sintético persistido pelo Web.
+
+`TestContainerdSecurityInventoryNative` passou em Linux arm64 com
+containerd e ctr `1.6.20~ds1-1+deb12u3`. O daemon isolado importou
+uma imagem OCI local e iniciou uma tarefa com a referência fixada por
+digest. O teste leu uma instalação ativa no namespace
+`aiceberg-inventory-fixture`, com arquitetura arm64 e manifesto
+`sha256:9f53b1a32f3b4bdb45915035d269192220707d7072e6e957464a17b78a60ab31`.
+A coleta levou 0,02 s no laboratório. O daemon e a tarefa foram
+descartados ao final. A capacidade sustentada ainda exige medição no
+piloto.
+
+A coleta dpkg também confere a identidade do pacote-fonte. O teste
+controlado preserva a versão nativa de recompilação binária sem
+associá-la ao EVR da fonte. O ensaio Debian nativo valida a associação
+de libc6 a glibc quando dpkg prova igualdade textual da versão.

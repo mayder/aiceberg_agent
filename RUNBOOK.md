@@ -366,6 +366,29 @@ Rollback: definir `CONTAINER_ENABLED=false` ou config remota `containers.enabled
 
 Estado aceito em 2026-06-19: `docs/evidence/pkg64/container-lifecycle-autodiscovery-secret-20260619T184258Z` valida container parado, reiniciado, alta carga, autodiscovery por label e ausencia de env/volume sensivel no payload. Docker real/logs/cursor/cleanup ficam cobertos por `docs/evidence/pkg69/docker-runtime-20260619T031843Z`.
 
+### Inventário de segurança de imagens containerd
+
+No piloto autorizado, provisionar `container_inventory/containerd.<namespace>`
+com o mesmo valor de `CONTAINER_CONTAINERD_NAMESPACE` no Agente. Os
+opt-ins locais de inventário v1, pacotes e contêineres continuam
+obrigatórios. O Agente precisa de acesso ao socket local configurado
+e ao `ctr`. Verificar no censo o vínculo e a cobertura. Confirmar uma
+imagem em tarefa ativa com referência por digest e manifesto local de
+plataforma. Para reverter a coleta, desligar o opt-in de inventário de
+contêineres e preservar os checkpoints.
+
+### Qualificação do inventário do Registro Windows
+
+Em Windows x64 autorizado, usar um host com aplicações cadastradas
+nas visões de 32 e 64 bits de HKLM. Em PowerShell, definir
+`$env:AICEBERG_SECURITY_INVENTORY_NATIVE_FIXTURE = 'windows_registry'`
+para a sessão de teste e executar
+`go test -count=1 -v ./internal/platform/collectors/packageinventory -run '^TestNativeWindowsSecurityInventoryViews$'`.
+O ensaio lê as duas visões sem instalar software nem gravar no
+Registro. Guardar apenas contagens, duração e versão do Windows.
+Para o piloto assinado, comparar depois a revisão aceita e a cobertura
+no SOC com o recibo do Agente no ativo autorizado.
+
 ### PKG-65 - Kubernetes DaemonSet e Helm inicial
 
 Contrato tecnico: `docs/pkg65_kubernetes.md`.

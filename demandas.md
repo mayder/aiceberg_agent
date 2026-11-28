@@ -1558,3 +1558,40 @@ Não encerrado; nenhum push, release/tag, atualização de agente ou notificaç�
 - [x] Gate integral, pacote assinado rc.5 e piloto HUB84/cfg77 confirmado.
 - [ ] Prova sustentada: fila continua cheia; tokens/ACK e Windows585 pendentes.
 Recibo: docs/evidence/telemetry-delivery-20261125.md.
+
+## Inventário de segurança da frota — contraparte Web PKG-129
+
+- [x] Montar páginas v1 com os digests e os limites do contrato do Web.
+- [x] Ler dpkg e RPM no host em observação separada das métricas. Preservar
+  EVR e arquitetura, as instalações distinguíveis e a cobertura do coletor
+  em caso de conflito, timeout, truncamento ou falha na base.
+- [x] Preparar baseline/delta a partir da última presença aceita, persistir
+  páginas antes do envio e recuperar a entrega após reinício no ciclo local.
+- [x] Implementar consulta de vínculos autorizados e reivindicação idempotente
+  da geração com identificador salvo no checkpoint.
+- [x] Iniciar o ciclo Linux pelo bootstrap com opt-ins locais, calendário
+  persistente, obtenção do plano autorizado e retry da coleção pendente.
+- [x] Antecipar a coleta quando mudarem as bases locais dpkg ou RPM,
+  com debounce e prioridade para a coleção pendente.
+- [x] Integrar o encaminhamento pelo HUB. Qualificar relay → HUB → Web em
+  dois trechos HTTPS no laboratório, com as rotas Yii2 reais.
+- [ ] Validar o ciclo instalado e a capacidade no piloto autorizado.
+- [x] Integrar a captura HKLM ao ciclo autorizado do Windows. Verificar a
+  identidade estável por entrada e vista, os limites e o escopo do registro.
+- [x] Aplicar orçamento conjunto de subchaves às duas visões do Registro
+  e disponibilizar o ensaio nativo de leitura no Windows x64.
+- [ ] Qualificar a captura nativa Windows e o orçamento no piloto.
+- [x] Integrar a observação de executáveis PHP no host Linux ao ciclo
+  autorizado. Exercitar o coletor em Linux com processo PHP real.
+- [x] Integrar o inventário de imagens dos containers ativos do Docker
+  com vínculo e opt-in próprios, separado do host.
+- [x] Reportar cobertura indisponível para o vínculo autorizado de
+  containerd, distinguindo falta de suporte de política desabilitada.
+- [x] Implementar a coleta de imagens containerd fixadas por digest
+  para o namespace autorizado e configurado localmente.
+- [x] Qualificar a leitura em daemon containerd real de laboratório,
+  com tarefa em execução e manifesto de plataforma confirmado.
+- [ ] Qualificar PHP em execução instalado na frota, módulos, Windows,
+  portáteis, coleta assinada de imagens containerd na frota e software dentro
+  dos containers. Declarar cobertura ausente onde não há fonte.
+- [ ] Validar o fluxo completo em piloto assinado com orçamento de frota.
