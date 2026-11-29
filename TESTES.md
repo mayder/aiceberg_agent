@@ -1522,6 +1522,18 @@ O teste conferiu a identidade e a versão de cada SAPI na mesma coleta
 com cobertura completa. FPM e CGI escutaram em sockets Unix temporários.
 O aceite instalado ainda exige observar as SAPIs utilizadas no piloto.
 
+### RPM no Oracle Linux do HUB 4
+
+Uma leitura da base RPM do HUB 4 do Inspect (ativo 148, Oracle Linux 9.6)
+retornou 1.038 entradas, incluindo três chaves GPG que o inventário exclui.
+O parser antigo classificava a observação como parcial e descartava 16
+instalações de oito pacotes UEK mantidos em paralelo. Com os slots por EVR
+para essas famílias, o mesmo caminho do produtor gerou cobertura completa,
+1.035 instalações e três páginas. O teste de regressão mantém parcial uma
+duplicidade fora das famílias conhecidas. O ensaio leu o equipamento e
+executou parser e produtor localmente, sem substituir o Agente ou enviar
+as páginas à API.
+
 ### Retomada do produtor de inventário
 
 O teste de ciclo local usa HTTPS e Bolt para interromper a segunda

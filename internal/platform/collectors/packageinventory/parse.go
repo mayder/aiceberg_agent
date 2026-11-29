@@ -74,7 +74,10 @@ func parseRPM(output string) (observation, error) {
 		slot := ""
 		switch name {
 		case "kernel", "kernel-core", "kernel-modules", "kernel-modules-core", "kernel-modules-extra", "kernel-devel",
-			"kernel-debug", "kernel-debug-core", "kernel-debug-modules", "kernel-debug-modules-core", "kernel-debug-modules-extra", "kernel-debug-devel":
+			"kernel-debug", "kernel-debug-core", "kernel-debug-modules", "kernel-debug-modules-core", "kernel-debug-modules-extra", "kernel-debug-devel",
+			// Oracle Linux keeps these UEK kernels and modules installed in parallel.
+			"kernel-uek", "kernel-uek-core", "kernel-uek-modules", "kernel-uek-modules-core",
+			"kernel-uek-modules-desktop", "kernel-uek-modules-extra-netfilter", "kernel-uek-modules-usb", "kernel-uek-modules-wireless":
 			slot = evr
 		}
 		return installedItem("rpm", name, arch, evr, vendor, slot), false, nil

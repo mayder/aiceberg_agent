@@ -54,6 +54,20 @@ func TestRPMUpdateKeepsIdentityAndInstallOnlyPackagesUseDistinctSlots(t *testing
 	}
 }
 
+func TestRPMOracleUEKParallelVersionsKeepCompleteCoverage(t *testing.T) {
+	names := []string{"kernel-uek", "kernel-uek-core", "kernel-uek-modules", "kernel-uek-modules-core",
+		"kernel-uek-modules-desktop", "kernel-uek-modules-extra-netfilter", "kernel-uek-modules-usb", "kernel-uek-modules-wireless"}
+	var input strings.Builder
+	for _, name := range names {
+		input.WriteString(name + "\t0\t6.12.0\t103.40.4.2.el9uek\tx86_64\tOracle\n")
+		input.WriteString(name + "\t0\t6.12.0\t104.43.4.2.el9uek\tx86_64\tOracle\n")
+	}
+	observed, err := parseRPM(input.String())
+	if err != nil || observed.partial || len(observed.items) != 2*len(names) {
+		t.Fatalf("parallel UEK packages lost: count=%d partial=%v err=%v", len(observed.items), observed.partial, err)
+	}
+}
+
 func TestAmbiguityAndInterruptedRecordsDoNotClaimCompleteCoverage(t *testing.T) {
 	ambiguous, err := parseRPM("php-fpm\t0\t8.4.20\t1.el9\tx86_64\tExample\n" +
 		"php-fpm\t0\t8.4.27\t2.el9\tx86_64\tExample\n" +
