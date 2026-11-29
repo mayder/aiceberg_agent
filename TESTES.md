@@ -1534,6 +1534,10 @@ duplicidade fora das famílias conhecidas. O ensaio leu o equipamento e
 executou parser e produtor localmente, sem substituir o Agente ou enviar
 as páginas à API.
 
+No piloto, a captura RPM sob a cota de CPU de 20% do serviço levou 6,489 s,
+acima do prazo antigo de 5 s. O prazo passa a 15 s somente para RPM. A
+cota do serviço e o orçamento de bytes do coletor continuam aplicados.
+
 ### Retomada do produtor de inventário
 
 O teste de ciclo local usa HTTPS e Bolt para interromper a segunda

@@ -17,13 +17,14 @@ import (
 )
 
 const (
-	dpkgDir      = "/var/lib/dpkg"
-	dpkgBinary   = "/usr/bin/dpkg-query"
-	rpmBinary    = "/usr/bin/rpm"
-	rpmLegacyDir = "/var/lib/rpm"
-	rpmSystemDir = "/usr/lib/sysimage/rpm"
-	timeBudget   = 5 * time.Second
-	byteBudget   = 4 * 1024 * 1024
+	dpkgDir       = "/var/lib/dpkg"
+	dpkgBinary    = "/usr/bin/dpkg-query"
+	rpmBinary     = "/usr/bin/rpm"
+	rpmLegacyDir  = "/var/lib/rpm"
+	rpmSystemDir  = "/usr/lib/sysimage/rpm"
+	timeBudget    = 5 * time.Second
+	rpmTimeBudget = 15 * time.Second
+	byteBudget    = 4 * 1024 * 1024
 )
 
 var errNonHostDPKG = errors.New("dpkg configuration points away from the host database")
@@ -43,7 +44,12 @@ func CaptureLinux(ctx context.Context, source string, enabled bool) (securityinv
 	if source == "php_runtime" && os.Getenv("AICEBERG_AGENT_PHP_RUNTIME_SNAPSHOT") == "true" {
 		return captureFromPHPRuntimeSnapshot(ctx, capture)
 	}
-	queryCtx, cancel := context.WithTimeout(ctx, timeBudget)
+	budget := timeBudget
+	if source == "rpm" {
+		// Native RPM scans can take longer under the service CPU quota.
+		budget = rpmTimeBudget
+	}
+	queryCtx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	var result observation
 	var partialReason string
