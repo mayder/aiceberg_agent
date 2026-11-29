@@ -1516,11 +1516,26 @@ O teste também observou uma SAPI CLI de um processo PHP ativo na imagem.
 O bootstrap e o coletor Windows compilaram para amd64. A prova do registro
 Windows e a execução instalada no piloto continuam pendentes.
 
+Em Linux arm64, a regressão do orçamento de contêiner confirmou que uma
+leitura após o prazo é `timed_out`, parcial quando ainda há observações
+e indisponível quando não há itens. Os testes de opt-in e de namespace
+passaram no mesmo contêiner de laboratório.
+
 Na qualificação de SAPIs, o mesmo coletor observou três processos reais
 na imagem Debian arm64 descartável: CLI 8.3.36, FPM 8.2.36 e CGI 8.2.36.
 O teste conferiu a identidade e a versão de cada SAPI na mesma coleta
 com cobertura completa. FPM e CGI escutaram em sockets Unix temporários.
 O aceite instalado ainda exige observar as SAPIs utilizadas no piloto.
+
+No ensaio do coletor local, uma imagem Bookworm arm64 existente e sem
+rede executou um processo PHP real. O comando gravou uma observação
+como root com grupo de leitura do Agente. A visão do Agente consumiu a
+SAPI CLI como usuário sem privilégios. O mesmo usuário foi recusado
+ao tentar gerar o arquivo. A regressão de namespace simulou o layout
+do FPM com a mesma raiz e o mesmo executável e recusou inode divergente.
+As fixtures cobrem observação vencida ou futura, modo gravável por grupo,
+link simbólico, escopo divergente, duplicidade e cobertura inconsistente.
+Ainda é necessária a execução da unidade com o FPM real do Inspect.
 
 ### RPM no Oracle Linux do HUB 4
 
@@ -1537,6 +1552,19 @@ as páginas à API.
 No piloto, a captura RPM sob a cota de CPU de 20% do serviço levou 6,489 s,
 acima do prazo antigo de 5 s. O prazo passa a 15 s somente para RPM. A
 cota do serviço e o orçamento de bytes do coletor continuam aplicados.
+
+No ensaio de compatibilidade com o Web, o mesmo binário Linux capturou
+PHP CLI, e o produtor Go emitiu uma página completa e uma página sem
+cobertura após tornar o arquivo de observação indisponível. As páginas
+saíram do teste `TestPHPRuntimeSnapshotNativeEntrypoint` com
+`AICEBERG_TEST_PHP_RUNTIME_WEB_RECEIPT=true` e foram entregues ao teste
+`testLocalPhpRuntimeSnapshotPagesKeepInventoryWhenObservationDisappears`,
+com `AICEBERG_TEST_PHP_RUNTIME_WEB_PAGES` apontando para o array JSON.
+O controlador Yii2 autenticou a origem, rejeitou o vínculo de outro
+cliente e manteve a instalação e o sinal do SOC após a revisão sem
+cobertura. O ensaio usou SQLite em memória e um contêiner sem rede
+com PHP real. A revisão sem cobertura atualizou o estado sem substituir
+a revisão aceita.
 
 ### Retomada do produtor de inventário
 
@@ -1567,29 +1595,6 @@ Em Linux arm64, o teste de metadados reconheceu a alteração pelo
 `ctime` quando o `mtime` era antigo.
 
 ### Encaminhamento de inventário pelo HUB
-No ensaio do coletor local, uma imagem Bookworm arm64 existente e sem
-rede executou um processo PHP real. O comando gravou uma observação
-como root com grupo de leitura do Agente. A visão do Agente consumiu a
-SAPI CLI como usuário sem privilégios. O mesmo usuário foi recusado
-ao tentar gerar o arquivo. A regressão de namespace simulou o layout
-do FPM com a mesma raiz e o mesmo executável e recusou inode divergente.
-As fixtures cobrem observação vencida ou futura, modo gravável por grupo,
-link simbólico, escopo divergente, duplicidade e cobertura inconsistente.
-Ainda é necessária a execução da unidade com o FPM real do Inspect.
-
-No ensaio de compatibilidade com o Web, o mesmo binário Linux capturou
-PHP CLI, e o produtor Go emitiu uma página completa e uma página sem
-cobertura após tornar o arquivo de observação indisponível. As páginas
-saíram do teste `TestPHPRuntimeSnapshotNativeEntrypoint` com
-`AICEBERG_TEST_PHP_RUNTIME_WEB_RECEIPT=true` e foram entregues ao teste
-`testLocalPhpRuntimeSnapshotPagesKeepInventoryWhenObservationDisappears`,
-com `AICEBERG_TEST_PHP_RUNTIME_WEB_PAGES` apontando para o array JSON.
-O controlador Yii2 autenticou a origem, rejeitou o vínculo de outro
-cliente e manteve a instalação e o sinal do SOC após a revisão sem
-cobertura. O ensaio usou SQLite em memória e um contêiner sem rede
-com PHP real. A revisão sem cobertura atualizou o estado sem substituir
-a revisão aceita.
-
 
 `RUN_SECURITY_INVENTORY_HUB_WEB=true AICEBERG_WEB_ROOT=<checkout-web> go test -race ./internal/interfaces/hub -run TestSecurityInventoryHubToWebRoundTrip`
 exercita os dois trechos HTTPS, o proxy Go e as rotas Yii2 reais em
@@ -1599,6 +1604,16 @@ confirma retry idempotente e reduz a projeção para 500 por delta.
 O mesmo ensaio autoriza um vínculo containerd e repete uma página de
 cobertura indisponível. O Web confirma `coverage_only` nas duas entregas
 e conserva as 500 instalações RPM.
+
+O teste exercita também as superfícies dpkg e RPM de Docker e containerd
+e os módulos PHP. Para cada uma, o produtor envia baseline, confirma
+reentrega, emite delta de remoção e repete cobertura indisponível. A
+projeção, os dois sinais duráveis e a liberação dos corpos são conferidos
+no Web. Defina `AICEBERG_SECURITY_INVENTORY_HUB_TEST_SOCKET` para
+usar o MySQL local com o esquema descartável e vazio
+`aiceberg_security_inventory_hub_test`. Uma captura de módulos de
+laboratório ainda fresca pode ser fornecida por
+`AICEBERG_TEST_PHP_MODULES_SNAPSHOT`.
 Os testes focados validam os limites do proxy e a assinatura compartilhada.
 
 ### Captura do registro Windows no inventário de segurança
@@ -1612,6 +1627,10 @@ orçamento de CPU, memória e I/O ainda precisam de ensaio Windows.
 Os testes portáveis verificam que subchaves sem nome de exibição
 consomem o mesmo limite de 4.096 entradas compartilhado pelas duas
 visões, e que o cancelamento impede iniciar a segunda leitura.
+O decodificador de valores do Registro rejeita UTF-16 malformado e NUL
+embutido, para que a entrada inválida marque a visão como incompleta sem
+projetar um nome ou versão truncados. Aceita valores sem terminador e
+pares substitutos válidos.
 `TestNativeWindowsSecurityInventoryViews` é o gate de leitura em host
 x64 autorizado. Com `AICEBERG_SECURITY_INVENTORY_NATIVE_FIXTURE=windows_registry`
 e aplicativos cadastrados em ambas as visões de HKLM, compara os

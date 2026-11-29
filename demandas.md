@@ -353,6 +353,19 @@ O receptor de traps do HUB usa habilitação explícita e fila dedicada. O Bolt
 controla capacidade e replay no mesmo commit. A instalação requer configuração
 local e ingestão compatível no servidor.
 
+O diagnóstico de runtime informa a contagem pendente e a folga de admissão
+da fila agentless. A medição usa o mesmo cálculo do despachante e distingue
+fila indisponível de fila vazia. A comprovação no HUB instalado segue pendente.
+
+O piloto de cadência pode definir `AGENTLESS_RESPECT_DUE_AT=true`
+para retirar a antecipação das buscas de rotina. O intervalo até a
+coleta e a ingestão será medido no HUB escolhido. O modo padrão mantém
+a política atual do servidor e as buscas explícitas conservam seu escopo.
+Com a flag ligada, cada lote de rotina fica apenas em memória e só pode
+ser consumido uma vez, dentro do prazo da reserva. Uma nova busca invalida
+o lote anterior e uma falha de busca mantém disponíveis as entregas já
+gravadas no outbox.
+
 A coleta SNMP preserva as categorias de timeout, autenticação e falha de
 transporte sem enviar erros brutos da biblioteca nas observações. A fixture
 verifica as saídas parciais e finais; o piloto físico segue pendente.
@@ -1580,9 +1593,21 @@ Recibo: docs/evidence/telemetry-delivery-20261125.md.
   identidade estável por entrada e vista, os limites e o escopo do registro.
 - [x] Aplicar orçamento conjunto de subchaves às duas visões do Registro
   e disponibilizar o ensaio nativo de leitura no Windows x64.
+- [x] Usar ACL nativa e protegida no checkpoint Windows. Integrar
+  autorização assinada e de prazo curto para HKLM por escopo, preservando
+  opt-outs locais e recusando estado preexistente com ACL incompatível.
 - [ ] Qualificar a captura nativa Windows e o orçamento no piloto.
+- [x] Implementar a coleta de PHP portátil no Windows por caminhos
+  locais autorizados. Validar a versão em DLLs oficiais x64 e x86 sem
+  carregá-las e compilar o ciclo Windows.
+- [ ] Qualificar a leitura e o orçamento do PHP portátil no Windows
+  instalado, com a conta do Agente.
 - [x] Integrar a observação de executáveis PHP no host Linux ao ciclo
   autorizado. Exercitar o coletor em Linux com processo PHP real.
+- [x] Entregar o coletor local opcional de observações PHP e testar a leitura
+  pelo Agente sem privilégios, com verificação de origem e frescor.
+- [x] Publicar candidata assinada com o coletor e qualificar a unidade com
+  o FPM real do Agente 70 do Inspect na `0.8.72-rc.7`.
 - [x] Integrar o inventário de imagens dos containers ativos do Docker
   com vínculo e opt-in próprios, separado do host.
 - [x] Reportar cobertura indisponível para o vínculo autorizado de
@@ -1591,11 +1616,26 @@ Recibo: docs/evidence/telemetry-delivery-20261125.md.
   para o namespace autorizado e configurado localmente.
 - [x] Qualificar a leitura em daemon containerd real de laboratório,
   com tarefa em execução e manifesto de plataforma confirmado.
-- [ ] Qualificar PHP em execução instalado na frota, módulos, Windows,
-  portáteis, coleta assinada de imagens containerd na frota e software dentro
-  dos containers. Declarar cobertura ausente onde não há fonte.
+- [x] Integrar a leitura dpkg de um contêiner Docker autorizado por ID
+  completo e qualificar em daemon real de laboratório (173 instalações).
+- [ ] Qualificar a mesma superfície dpkg Docker em piloto instalado.
+- [x] Integrar a leitura dpkg de uma tarefa containerd autorizada.
+  Qualificar o seletor e a leitura confinada em Linux, incluindo recusa
+  de outra tarefa, troca de PID, links e arquivos especiais.
+- [x] Qualificar a coleta dpkg com uma tarefa em daemon containerd real.
+  A mesma tarefa reportou 89 → 90 → 89 instalações após alteração e
+  reversão controladas na base dpkg.
+- [ ] Qualificar o dpkg containerd no piloto instalado.
+- [x] Integrar o RPM SQLite em contêineres Docker e tarefas containerd
+  autorizados. Conferir estabilidade da base e do WAL e consultar cópia
+  privada pelo RPM do host. No laboratório, Docker reportou 107 pacotes
+  conforme a consulta nativa e containerd preservou o SHA-256 da base.
+- [ ] Qualificar o RPM SQLite de contêineres no piloto, incluindo a
+  consulta instalada no containerd. Avaliar formatos RPM legados na frota.
+- [x] Entregar a superfície opcional de módulos dinâmicos PHP mapeados
+  no Linux. Validar OPcache e sodium em CLI e FPM reais e a leitura dos
+  quatro registros pelo Agente sem privilégios no snapshot separado.
+- [ ] Qualificar módulos dinâmicos e PHP em execução no piloto instalado,
+  Windows, portáteis e imagens containerd na frota. Declarar cobertura
+  ausente onde não há fonte.
 - [ ] Validar o fluxo completo em piloto assinado com orçamento de frota.
-- [x] Entregar o coletor local opcional de observações PHP e testar a leitura
-  pelo Agente sem privilégios, com verificação de origem e frescor.
-- [ ] Publicar candidata assinada com o coletor e qualificar a unidade com
-  o FPM real do primeiro ativo do Inspect.

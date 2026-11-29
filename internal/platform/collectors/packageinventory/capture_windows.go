@@ -3,7 +3,6 @@ package packageinventory
 import (
 	"context"
 	"debug/pe"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -30,15 +29,24 @@ func CaptureWindows(ctx context.Context, source string, enabled bool) (securityi
 	if source != "windows_registry" {
 		return securityinventory.Capture{}, errors.New("invalid Windows security inventory source")
 	}
+	return captureWindowsRegistry(ctx, enabled && strings.TrimSpace(os.Getenv("AICEBERG_AGENT_ENABLE_PACKAGE_INVENTORY")) == "true")
+}
+
+// CaptureManagedWindowsRegistry is for a live, verified managed inventory grant.
+func CaptureManagedWindowsRegistry(ctx context.Context) (securityinventory.Capture, error) {
+	return captureWindowsRegistry(ctx, true)
+}
+
+func captureWindowsRegistry(ctx context.Context, enabled bool) (securityinventory.Capture, error) {
 	capture := securityinventory.Capture{
-		Surface: securityinventory.Surface{Source: source, Instance: "host", OS: "windows",
+		Surface: securityinventory.Surface{Source: "windows_registry", Instance: "host", OS: "windows",
 			OSRelease: "unknown", Architecture: "unknown"},
 		CapturedAt: time.Now().UTC().Truncate(time.Second), Coverage: "unavailable",
 	}
 	if err := ctx.Err(); err != nil {
 		return securityinventory.Capture{}, err
 	}
-	if !enabled || strings.TrimSpace(os.Getenv("AICEBERG_AGENT_ENABLE_PACKAGE_INVENTORY")) != "true" {
+	if !enabled {
 		capture.Reason = "disabled_by_policy"
 		return capture, nil
 	}
@@ -214,12 +222,8 @@ func readInventoryRegistryString(key registry.Key, field string) (string, error)
 	if err != nil {
 		return "", err
 	}
-	if kind != registry.SZ || size%2 != 0 || size > len(raw) {
+	if kind != registry.SZ || size < 0 || size > len(raw) {
 		return "", securityinventory.ErrInvalidItem
 	}
-	var chars [511]uint16
-	for i := range size / 2 {
-		chars[i] = binary.LittleEndian.Uint16(raw[i*2:])
-	}
-	return windows.UTF16ToString(chars[:size/2]), nil
+	return decodeInventoryRegistryString(raw[:size])
 }

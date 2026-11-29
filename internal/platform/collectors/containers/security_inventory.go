@@ -34,6 +34,7 @@ type dockerInventoryRow struct {
 	Image                   string
 	ImageID                 string
 	State                   string
+	Mounts                  []struct{ Destination string }
 	ImageManifestDescriptor *struct {
 		Digest    string
 		MediaType string
@@ -106,7 +107,11 @@ func dockerInventoryReason(ctx context.Context, err error) string {
 
 func readDockerInventory(ctx context.Context, client *http.Client) ([]dockerInventoryRow, error) {
 	limit := url.Values{"all": {"0"}, "limit": {strconv.Itoa(inventoryDockerLimit + 1)}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://docker/containers/json?"+limit.Encode(), nil)
+	return readDockerInventoryRows(ctx, client, limit)
+}
+
+func readDockerInventoryRows(ctx context.Context, client *http.Client, query url.Values) ([]dockerInventoryRow, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://docker/containers/json?"+query.Encode(), nil)
 	if err != nil {
 		return nil, err
 	}

@@ -37,6 +37,14 @@ func ContainerdInventoryNamespace(instance string) (string, bool) {
 
 // ObserveContainerdInventory reads only active tasks and locally verified OCI manifests.
 func ObserveContainerdInventory(ctx context.Context, binary, socket, namespace string) ([]securityinventory.Item, string) {
+	run, reason := localInventoryCtr(ctx, binary, socket, namespace)
+	if reason != "" {
+		return nil, reason
+	}
+	return observeContainerdInventory(run, namespace, ctx)
+}
+
+func localInventoryCtr(ctx context.Context, binary, socket, namespace string) (inventoryCtr, string) {
 	if !filepath.IsAbs(socket) || !containerdInventoryNamespace.MatchString(namespace) {
 		return nil, "unsupported"
 	}
@@ -50,9 +58,9 @@ func ObserveContainerdInventory(ctx context.Context, binary, socket, namespace s
 	if binary == "" {
 		binary = "ctr"
 	}
-	return observeContainerdInventory(func(args ...string) ([]byte, error) {
+	return func(args ...string) ([]byte, error) {
 		return runInventoryCtr(ctx, binary, socket, namespace, args...)
-	}, namespace, ctx)
+	}, ""
 }
 
 type inventoryCtr func(...string) ([]byte, error)

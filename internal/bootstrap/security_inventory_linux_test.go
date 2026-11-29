@@ -143,6 +143,27 @@ func TestSecurityInventorySchedulerRequiresAuthorizedPlanAndBothLocalSwitches(t 
 	}
 }
 
+func TestManagedInventorySchedulerStopsWithoutCurrentGrant(t *testing.T) {
+	now := time.Now().UTC()
+	fixture := newScheduledInventoryFixture(t, now)
+	scheduler := fixture.scheduler()
+	scheduler.managedSecret = "fixture-key"
+	if delay := scheduler.tick(t.Context(), now); delay != securityInventoryManagedIdle {
+		t.Fatalf("unsigned binding should leave the managed scheduler idle, got %s", delay)
+	}
+	row := remote.SecurityInventoryBinding{Binding: fixture.binding}
+	_, err := scheduler.processWithDeadline(t.Context(), row, now, time.Time{}, now.Add(-time.Second))
+	if err != context.DeadlineExceeded {
+		t.Fatalf("an expired grant must stop the cycle, got %v", err)
+	}
+	if fixture.claimID != "" || fixture.captures != 0 || len(fixture.sent) != 0 {
+		t.Fatal("missing or expired authorization must prevent claim, capture and delivery")
+	}
+	if _, err := os.Stat(fixture.dir); !os.IsNotExist(err) {
+		t.Fatalf("the managed scheduler opened local state without authorization: %v", err)
+	}
+}
+
 func TestSecurityInventorySchedulerNativeDpkg(t *testing.T) {
 	if os.Getenv("AICEBERG_SECURITY_INVENTORY_NATIVE_FIXTURE") != "dpkg" {
 		t.Skip("requires disposable dpkg environment")

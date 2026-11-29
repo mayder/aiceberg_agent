@@ -1,6 +1,7 @@
 package packageinventory
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"runtime"
@@ -91,6 +92,31 @@ func TestLinuxDockerCaptureRequiresLocalOptIns(t *testing.T) {
 			capture.Coverage != "unavailable" || capture.Reason != want || len(capture.Items) != 0 {
 			t.Fatalf("unexpected observation for local settings %v: %+v %v", switches, capture, err)
 		}
+	}
+}
+
+func TestLinuxContainerCaptureRejectsCompleteCoverageAfterDeadline(t *testing.T) {
+	t.Setenv("AICEBERG_AGENT_ENABLE_PACKAGE_INVENTORY", "true")
+	t.Setenv("AICEBERG_AGENT_CONTAINER_SECURITY_INVENTORY_ENABLED", "true")
+	for _, tc := range []struct {
+		name, coverage string
+		items          []securityinventory.Item
+	}{
+		{name: "empty", coverage: "unavailable"},
+		{name: "with observations", coverage: "partial", items: []securityinventory.Item{{NativeName: "fixture"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			capture, err := captureLinuxContainer(t.Context(), "docker", 0, func(ctx context.Context) ([]securityinventory.Item, string) {
+				if ctx.Err() != context.DeadlineExceeded {
+					t.Fatal("expected an elapsed capture budget")
+				}
+				return tc.items, ""
+			})
+			if err != nil || capture.Coverage != tc.coverage || capture.Reason != "timed_out" || len(capture.Items) != len(tc.items) {
+				t.Fatalf("late observation must not assert complete coverage: coverage=%s reason=%s items=%d err=%v",
+					capture.Coverage, capture.Reason, len(capture.Items), err)
+			}
+		})
 	}
 }
 

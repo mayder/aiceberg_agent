@@ -13,7 +13,8 @@ import (
 
 type SecurityInventoryBinding struct {
 	securityinventory.Binding
-	Claimed bool `json:"claimed"`
+	Claimed      bool                                    `json:"claimed"`
+	ManagedGrant *securityinventory.ManagedRegistryGrant `json:"managed_grant,omitempty"`
 }
 
 type SecurityInventoryCursor struct {

@@ -17,14 +17,15 @@ import (
 )
 
 const (
-	dpkgDir       = "/var/lib/dpkg"
-	dpkgBinary    = "/usr/bin/dpkg-query"
-	rpmBinary     = "/usr/bin/rpm"
-	rpmLegacyDir  = "/var/lib/rpm"
-	rpmSystemDir  = "/usr/lib/sysimage/rpm"
-	timeBudget    = 5 * time.Second
-	rpmTimeBudget = 15 * time.Second
-	byteBudget    = 4 * 1024 * 1024
+	dpkgDir        = "/var/lib/dpkg"
+	dpkgBinary     = "/usr/bin/dpkg-query"
+	rpmBinary      = "/usr/bin/rpm"
+	rpmLegacyDir   = "/var/lib/rpm"
+	rpmSystemDir   = "/usr/lib/sysimage/rpm"
+	rpmQueryFormat = `%{NAME}\t%{EPOCHNUM}\t%{VERSION}\t%{RELEASE}\t%{ARCH}\t%{VENDOR}\n`
+	timeBudget     = 5 * time.Second
+	rpmTimeBudget  = 15 * time.Second
+	byteBudget     = 4 * 1024 * 1024
 )
 
 var errNonHostDPKG = errors.New("dpkg configuration points away from the host database")
@@ -170,8 +171,7 @@ func captureRPM(ctx context.Context, binary string) (observation, error) {
 		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 			continue
 		}
-		query := packageCommand(ctx, binary, "--dbpath", dir, "-qa", "--qf",
-			`%{NAME}\t%{EPOCHNUM}\t%{VERSION}\t%{RELEASE}\t%{ARCH}\t%{VENDOR}\n`)
+		query := packageCommand(ctx, binary, "--dbpath", dir, "-qa", "--qf", rpmQueryFormat)
 		var sidecars []string
 		if name == "rpmdb.sqlite" {
 			sidecars = []string{path + "-wal", path + "-journal"}

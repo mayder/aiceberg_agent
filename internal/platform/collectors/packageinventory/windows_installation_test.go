@@ -1,9 +1,45 @@
 package packageinventory
 
 import (
+	"encoding/binary"
+	"errors"
 	"strings"
 	"testing"
+
+	"github.com/you/aiceberg_agent/internal/domain/securityinventory"
 )
+
+func TestDecodeInventoryRegistryStringPreservesOnlyValidMetadata(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		units []uint16
+		want  string
+		valid bool
+	}{
+		{"missing", nil, "", true},
+		{"unterminated", []uint16{'1', '.', '2'}, "1.2", true},
+		{"supplementary", []uint16{0xd83d, 0xdee0, 0, 0}, "🛠", true},
+		{"literal replacement", []uint16{0xfffd}, "�", true},
+		{"embedded terminator", []uint16{'1', 0, '2', 0}, "", false},
+		{"lone low surrogate", []uint16{0xdfff}, "", false},
+		{"lone high surrogate", []uint16{0xd800, 0}, "", false},
+		{"invalid pair", []uint16{0xd800, '1'}, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var raw []byte
+			for _, unit := range tc.units {
+				raw = binary.LittleEndian.AppendUint16(raw, unit)
+			}
+			got, err := decodeInventoryRegistryString(raw)
+			if got != tc.want || (tc.valid && err != nil) || (!tc.valid && !errors.Is(err, securityinventory.ErrInvalidItem)) {
+				t.Fatalf("decoded %q, err=%v", got, err)
+			}
+		})
+	}
+	if _, err := decodeInventoryRegistryString([]byte{1}); !errors.Is(err, securityinventory.ErrInvalidItem) {
+		t.Fatalf("accepted a truncated UTF-16 code unit: %v", err)
+	}
+}
 
 func TestRegistryInstallationKeepsIdentityAcrossMetadataChanges(t *testing.T) {
 	before, ok := registryInstallation("64", "{Key}", "Program", "1.0", "Vendor")

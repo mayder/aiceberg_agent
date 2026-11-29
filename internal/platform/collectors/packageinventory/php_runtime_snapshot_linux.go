@@ -16,6 +16,7 @@ import (
 const (
 	phpRuntimeSnapshotDir      = "/run/aiceberg-php-runtime"
 	phpRuntimeSnapshotName     = "capture.json"
+	phpModulesSnapshotName     = "modules.json"
 	phpRuntimeSnapshotFormat   = "aiceberg-php-runtime.v1"
 	maxPHPRuntimeSnapshotBytes = 1024 * 1024
 	maxPHPRuntimeSnapshotAge   = 20 * time.Minute
@@ -37,19 +38,41 @@ func WritePHPRuntimeSnapshot(ctx context.Context) error {
 	if err := checkSnapshotDirectory(phpRuntimeSnapshotDir, 0); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeBudget)
-	defer cancel()
+	queryCtx, cancel := context.WithTimeout(ctx, timeBudget)
 	capture := linuxCapture("php_runtime", "host")
-	observation, reason, err := capturePHPRuntime(ctx)
+	observation, reason, err := capturePHPRuntime(queryCtx)
 	if err != nil {
-		capture.Reason = coverageReason(ctx, err)
+		capture.Reason = coverageReason(queryCtx, err)
 	} else {
 		capture = withLinuxObservation(capture, observation, reason)
 	}
+	cancel()
 	if err := validatePHPRuntimeSnapshot(capture, capture.Surface, time.Now()); err != nil {
 		return err
 	}
-	return writePHPRuntimeSnapshot(phpRuntimeSnapshotDir, capture)
+	if err := writePHPRuntimeSnapshot(phpRuntimeSnapshotDir, capture); err != nil || !phpModulesEnabled() {
+		return err
+	}
+	return writePHPModulesSnapshot(ctx)
+}
+
+func writePHPModulesSnapshot(ctx context.Context) error {
+	capture := linuxCapture("php_runtime", phpModulesInstance)
+	result, err := collectPHPModules(ctx, capture)
+	if err != nil {
+		return err
+	}
+	if err := validatePHPRuntimeSnapshot(result, capture.Surface, time.Now()); err != nil {
+		return err
+	}
+	return writePHPRuntimeSnapshot(phpRuntimeSnapshotDir, result)
+}
+
+func phpSnapshotFilename(instance string) string {
+	if instance == phpModulesInstance {
+		return phpModulesSnapshotName
+	}
+	return phpRuntimeSnapshotName
 }
 
 func writePHPRuntimeSnapshot(dir string, capture securityinventory.Capture) error {
@@ -75,7 +98,7 @@ func writePHPRuntimeSnapshot(dir string, capture securityinventory.Capture) erro
 	if err := temp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(temp.Name(), filepath.Join(dir, phpRuntimeSnapshotName))
+	return os.Rename(temp.Name(), filepath.Join(dir, phpSnapshotFilename(capture.Surface.Instance)))
 }
 
 func captureFromPHPRuntimeSnapshot(ctx context.Context, unavailable securityinventory.Capture) (securityinventory.Capture, error) {
@@ -109,11 +132,12 @@ func readPHPRuntimeSnapshot(dir string, owner uint32, surface securityinventory.
 	if err := checkSnapshotDirectory(dir, owner); err != nil {
 		return empty, err
 	}
-	fd, err := unix.Open(filepath.Join(dir, phpRuntimeSnapshotName), unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	name := phpSnapshotFilename(surface.Instance)
+	fd, err := unix.Open(filepath.Join(dir, name), unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return empty, err
 	}
-	file := os.NewFile(uintptr(fd), phpRuntimeSnapshotName)
+	file := os.NewFile(uintptr(fd), name)
 	defer file.Close()
 	var stat unix.Stat_t
 	if err := unix.Fstat(fd, &stat); err != nil {
@@ -146,6 +170,9 @@ func validatePHPRuntimeSnapshot(capture securityinventory.Capture, surface secur
 	if capture.Surface != surface || capture.CapturedAt.Before(now.Add(-maxPHPRuntimeSnapshotAge)) || capture.CapturedAt.After(now) {
 		return errPHPRuntimeSnapshot
 	}
+	if capture.Surface.Instance == phpModulesInstance && len(capture.Items) > maxPHPModuleItems {
+		return errTooManyRows
+	}
 	switch capture.Coverage {
 	case "complete":
 		if capture.Reason != "" {
@@ -166,6 +193,9 @@ func validatePHPRuntimeSnapshot(capture securityinventory.Capture, surface secur
 	seen := make(map[string]bool, len(capture.Items))
 	for _, item := range capture.Items {
 		if !item.ValidForBaseline() || item.Ecosystem != "php_runtime" || item.SAPI == "" || seen[item.InstallationID] {
+			return errPHPRuntimeSnapshot
+		}
+		if capture.Surface.Instance == phpModulesInstance && !validPHPModuleSnapshotItem(item) {
 			return errPHPRuntimeSnapshot
 		}
 		seen[item.InstallationID] = true

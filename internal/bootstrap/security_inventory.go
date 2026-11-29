@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -22,13 +23,14 @@ import (
 )
 
 const (
-	securityInventoryPoll     = time.Minute
-	securityInventoryScan     = time.Hour
-	securityInventoryRefresh  = 8 * time.Hour
-	securityInventoryDebounce = 2 * time.Minute
-	securityInventoryRetry    = 5 * time.Minute
-	securityInventoryBudget   = 2 * time.Minute
-	securityInventoryPerPass  = 4
+	securityInventoryPoll        = time.Minute
+	securityInventoryScan        = time.Hour
+	securityInventoryRefresh     = 8 * time.Hour
+	securityInventoryDebounce    = 2 * time.Minute
+	securityInventoryRetry       = 5 * time.Minute
+	securityInventoryManagedIdle = 15 * time.Minute
+	securityInventoryBudget      = 2 * time.Minute
+	securityInventoryPerPass     = 4
 )
 
 type inventoryBoundClient interface {
@@ -37,14 +39,15 @@ type inventoryBoundClient interface {
 }
 
 type securityInventoryScheduler struct {
-	dir       string
-	log       logger.Logger
-	fetch     func(context.Context, *remote.SecurityInventoryCursor) ([]remote.SecurityInventoryBinding, *remote.SecurityInventoryCursor, error)
-	client    func(string) inventoryBoundClient
-	capture   func(context.Context, string, string) (securityinventory.Capture, error)
-	changedAt func(string, string) time.Time
-	cursor    *remote.SecurityInventoryCursor
-	due       map[securityinventory.Binding]inventorySchedule
+	dir           string
+	log           logger.Logger
+	fetch         func(context.Context, *remote.SecurityInventoryCursor) ([]remote.SecurityInventoryBinding, *remote.SecurityInventoryCursor, error)
+	client        func(string) inventoryBoundClient
+	capture       func(context.Context, string, string) (securityinventory.Capture, error)
+	changedAt     func(string, string) time.Time
+	managedSecret string
+	cursor        *remote.SecurityInventoryCursor
+	due           map[securityinventory.Binding]inventorySchedule
 }
 
 type inventorySchedule struct {
@@ -53,7 +56,9 @@ type inventorySchedule struct {
 }
 
 func startSecurityInventory(ctx context.Context, cfg config.Config, log logger.Logger) func() {
-	if !securityInventoryLocallyEnabled() || cfg.Agent.Token == "" || cfg.AgentID < 1 || cfg.AgentClientID < 1 ||
+	policy := inventoryPolicyFor(runtime.GOOS, cfg.RemoteConfigSignatureSecret,
+		os.Getenv("AICEBERG_AGENT_SECURITY_INVENTORY_ENABLED"), os.Getenv("AICEBERG_AGENT_ENABLE_PACKAGE_INVENTORY"))
+	if (!policy.local && policy.managedSecret == "") || cfg.Agent.Token == "" || cfg.AgentID < 1 || cfg.AgentClientID < 1 ||
 		strings.TrimSpace(cfg.OutboxPath) == "" {
 		return func() {}
 	}
@@ -63,10 +68,14 @@ func startSecurityInventory(ctx context.Context, cfg config.Config, log logger.L
 		fetch:  control.FetchBindings,
 		client: func(claim string) inventoryBoundClient { return control.ForClaim(claim) },
 		capture: func(ctx context.Context, source, instance string) (securityinventory.Capture, error) {
+			if policy.managedSecret != "" {
+				return platformManagedWindowsRegistryCapture(ctx)
+			}
 			return platformSecurityInventoryCapture(ctx, cfg, source, instance)
 		},
-		changedAt: platformSecurityInventoryChangedAt,
-		due:       make(map[securityinventory.Binding]inventorySchedule),
+		changedAt:     platformSecurityInventoryChangedAt,
+		managedSecret: policy.managedSecret,
+		due:           make(map[securityinventory.Binding]inventorySchedule),
 	}
 	hostname, _ := os.Hostname()
 	identity := schedule.Identity(cfg.AgentInstallationID, cfg.AgentClientID, cfg.AgentID, hostname)
@@ -92,14 +101,14 @@ func (s *securityInventoryScheduler) run(ctx context.Context, identity string) {
 		case <-ctx.Done():
 			return
 		case <-timer.C():
-			if securityInventoryLocallyEnabled() {
-				pass, cancel := context.WithTimeout(ctx, securityInventoryBudget)
-				delay := s.tick(pass, time.Now().UTC())
-				cancel()
-				timer.ResetAfter(delay)
-			} else {
+			if s.managedSecret == "" && !securityInventoryLocallyEnabled() {
 				timer.Reset()
+				continue
 			}
+			pass, cancel := context.WithTimeout(ctx, securityInventoryBudget)
+			delay := s.tick(pass, time.Now().UTC())
+			cancel()
+			timer.ResetAfter(delay)
 		}
 	}
 }
@@ -111,6 +120,9 @@ func (s *securityInventoryScheduler) tick(ctx context.Context, now time.Time) ti
 		if ctx.Err() == nil && !errors.Is(err, securityinventory.ErrInventoryDisabled) {
 			s.log.Info(logger.KV("security inventory plan unavailable", "route", "security-inventory/bindings"))
 		}
+		if s.managedSecret != "" {
+			return securityInventoryManagedIdle
+		}
 		return securityInventoryRetry
 	}
 	for binding, due := range s.due {
@@ -119,6 +131,7 @@ func (s *securityInventoryScheduler) tick(ctx context.Context, now time.Time) ti
 		}
 	}
 	processed := 0
+	eligible := 0
 	changes := make(map[string]time.Time)
 	for _, row := range bindings {
 		binding := row.Binding
@@ -129,13 +142,18 @@ func (s *securityInventoryScheduler) tick(ctx context.Context, now time.Time) ti
 		if !platformSecurityInventoryBinding(binding.Source, binding.Instance) {
 			continue
 		}
+		deadline, allowed := s.bindingDeadline(row, now)
+		if !allowed {
+			continue
+		}
+		eligible++
 		changed := s.bindingChangedAt(binding, changes)
 		due := s.due[binding]
 		if now.Before(due.due) && !inventoryChangeDue(changed, due.observed, now) {
 			continue
 		}
 		processed++
-		due, err := s.process(ctx, row, now, changed)
+		due, err := s.processWithDeadline(ctx, row, now, changed, deadline)
 		if err != nil && ctx.Err() == nil {
 			s.log.Info(logger.KV("security inventory cycle deferred", "asset_id", binding.Scope.AssetID,
 				"source", binding.Source, "generation", binding.Generation, "code", inventoryCycleError(err)))
@@ -143,9 +161,31 @@ func (s *securityInventoryScheduler) tick(ctx context.Context, now time.Time) ti
 		s.due[binding] = due
 	}
 	s.cursor = next
+	if s.managedSecret != "" && eligible == 0 && next == nil {
+		return securityInventoryManagedIdle
+	}
 	return securityInventoryPoll
 }
 
+func (s *securityInventoryScheduler) bindingDeadline(row remote.SecurityInventoryBinding, now time.Time) (time.Time, bool) {
+	if s.managedSecret == "" {
+		return time.Time{}, true
+	}
+	return row.ManagedGrant.Deadline(row.Binding, s.managedSecret, now)
+}
+
+func (s *securityInventoryScheduler) processWithDeadline(ctx context.Context, row remote.SecurityInventoryBinding,
+	now, changed, deadline time.Time) (inventorySchedule, error) {
+	if deadline.IsZero() {
+		return s.process(ctx, row, now, changed)
+	}
+	managedCtx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+	if err := managedCtx.Err(); err != nil {
+		return inventorySchedule{due: now.Add(securityInventoryRetry)}, err
+	}
+	return s.process(managedCtx, row, now, changed)
+}
 func (s *securityInventoryScheduler) process(ctx context.Context, row remote.SecurityInventoryBinding, now, changed time.Time) (inventorySchedule, error) {
 	retry := inventorySchedule{due: now.Add(securityInventoryRetry)}
 	store, err := openInventoryCheckpoint(s.dir, row)
@@ -216,12 +256,8 @@ func inventoryNextScan(timing securityinventorystate.Timing, now time.Time) time
 }
 
 func openInventoryCheckpoint(dir string, row remote.SecurityInventoryBinding) (*securityinventorystate.Store, error) {
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	if err := ensureInventoryCheckpointDirectory(dir); err != nil {
 		return nil, err
-	}
-	info, err := os.Lstat(dir)
-	if err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
-		return nil, securityinventory.ErrProducerState
 	}
 	key := row.Binding
 	digest := sha256.Sum256([]byte(fmt.Sprintf("%d/%d/%d/%s/%s/%d", key.Scope.ClientID, key.Scope.AgentID,

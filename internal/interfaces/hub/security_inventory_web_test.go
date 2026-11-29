@@ -26,8 +26,9 @@ func TestSecurityInventoryHubToWebRoundTrip(t *testing.T) {
 	if root == "" || os.Getenv("RUN_SECURITY_INVENTORY_HUB_WEB") != "true" {
 		t.Skip("set AICEBERG_WEB_ROOT and RUN_SECURITY_INVENTORY_HUB_WEB=true")
 	}
-	upstream, presence := newInventoryWebBridge(t, root)
+	upstream, state := newInventoryWebBridge(t, root)
 	defer upstream.Close()
+	presence := func() int { return state().Presence }
 	cfg := config.Config{APIBaseURL: upstream.URL, AgentMode: "hub", Agent: config.AgentCfg{Token: "fixture-hub"}}
 	mux := http.NewServeMux()
 	slots := make(chan struct{}, 1)
@@ -44,7 +45,7 @@ func TestSecurityInventoryHubToWebRoundTrip(t *testing.T) {
 	}
 	result := send(http.MethodGet, "/bindings", nil, http.StatusOK)
 	bindings, ok := result["bindings"].([]any)
-	if !ok || len(bindings) != 3 {
+	if !ok || len(bindings) != 8 {
 		t.Fatal("Web did not return the authorized relay bindings")
 	}
 	result = send(http.MethodPost, "/claim", map[string]any{
@@ -58,7 +59,7 @@ func TestSecurityInventoryHubToWebRoundTrip(t *testing.T) {
 		Generation: 1, Revision: 1, Coverage: "complete", CapturedAt: time.Now().UTC().Format("2006-01-02T15:04:05Z")}
 	pages := bridgeInventoryPages(t, header)
 	result = send(http.MethodPost, "", pages[1], http.StatusAccepted)
-	if result["status"] != "page_stored" || presence() != 0 {
+	if result["status"] != "page_stored" || presence() != 0 || state().StoredBodies != 1 {
 		t.Fatal("Web projected before receipt of all pages")
 	}
 	for range 2 {
@@ -80,6 +81,135 @@ func TestSecurityInventoryHubToWebRoundTrip(t *testing.T) {
 	}
 	verifyContainerdCoverage(t, send, scope, claim, presence)
 	verifyContainerdImage(t, send, scope, claim, presence)
+	for _, capture := range inventoryBridgePackageCaptures(t) {
+		t.Run(capture.Surface.Instance, func(t *testing.T) {
+			send := func(method, path string, data any, expected int) map[string]any {
+				return sendInventoryThroughHub(t, proxy, relay, method, inventoryrelay.Path+path, data, claim, expected)
+			}
+			verifyInventoryBridgePackage(t, send, scope, claim, state, capture)
+		})
+	}
+	if state().StoredBodies != 0 {
+		t.Fatal("accepted inventory left raw pages in staging")
+	}
+}
+
+func inventoryBridgePackageCaptures(t *testing.T) []securityinventory.Capture {
+	t.Helper()
+	var captures []securityinventory.Capture
+	for _, runtime := range []string{"docker", "containerd"} {
+		for _, ecosystem := range []string{"dpkg", "rpm"} {
+			version := "3.0.2-1"
+			if ecosystem == "rpm" {
+				version = "1:3.0.2-1.el9"
+			}
+			captures = append(captures, inventoryBridgeCapture("container_inventory",
+				runtime+"-"+ecosystem+"."+strings.Repeat("A", 43), ecosystem, "openssl", version, ""))
+		}
+	}
+	module := inventoryBridgeCapture("php_runtime", "modules", "php_runtime", "php-module-opcache",
+		"sha256:"+strings.Repeat("a", 64), "fpm")
+	if path := os.Getenv("AICEBERG_TEST_PHP_MODULES_SNAPSHOT"); path != "" {
+		module = readBridgeModulesFixture(t, path)
+	}
+	return append(captures, module)
+}
+
+func readBridgeModulesFixture(t *testing.T, path string) securityinventory.Capture {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 1<<20 {
+		t.Fatalf("invalid controlled module snapshot file: %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Format  string                    `json:"format"`
+		Capture securityinventory.Capture `json:"capture"`
+	}
+	if err := json.Unmarshal(data, &fixture); err != nil || fixture.Format != "aiceberg-php-runtime.v1" ||
+		fixture.Capture.Surface.Source != "php_runtime" || fixture.Capture.Surface.Instance != "modules" ||
+		fixture.Capture.Coverage != "complete" || len(fixture.Capture.Items) < 2 {
+		t.Fatalf("snapshot is not a complete PHP module capture: %v", err)
+	}
+	return fixture.Capture
+}
+
+func inventoryBridgeCapture(source, instance, ecosystem, name, version, sapi string) securityinventory.Capture {
+	capture := securityinventory.Capture{
+		Surface:    securityinventory.Surface{Source: source, Instance: instance, OS: "linux", OSRelease: "unknown", Architecture: "unknown"},
+		CapturedAt: time.Now().UTC(), Coverage: "complete",
+	}
+	for id := 1; id <= 2; id++ {
+		capture.Items = append(capture.Items, securityinventory.Item{InstallationID: fmt.Sprintf("%064x", id),
+			Operation: "present", Ecosystem: ecosystem, NativeName: name, NativeVersion: version, SAPI: sapi, Architecture: "arm64"})
+	}
+	return capture
+}
+
+func verifyInventoryBridgePackage(t *testing.T, send func(string, string, any, int) map[string]any,
+	scope securityinventory.Scope, claim string, state func() inventoryWebBridgeState, capture securityinventory.Capture) {
+	t.Helper()
+	surface := capture.Surface
+	before := state().Presence
+	installed := len(capture.Items)
+	claimed := send(http.MethodPost, "/claim", map[string]any{
+		"scope": scope, "generation": 1, "source": surface.Source, "instance": surface.Instance, "claim_id": claim,
+	}, http.StatusOK)
+	if claimed["status"] != "claimed" {
+		t.Fatal("Web rejected the authorized surface")
+	}
+	producer := securityinventory.ProducerState{Binding: securityinventory.Binding{
+		Scope: scope, Source: surface.Source, Instance: surface.Instance, Generation: 1,
+	}}
+	sendBridgeCapture(t, send, &producer, capture, "baseline", "apply", true)
+	if state().Presence != before+installed {
+		t.Fatal("baseline or replay did not retain the inventory")
+	}
+
+	capture.Items = capture.Items[1:]
+	sendBridgeCapture(t, send, &producer, capture, "delta", "apply", false)
+	current := state().surface(surface)
+	if state().Presence != before+installed-1 || current.AcceptedRevision != 2 || current.PendingSince == nil || current.SOCPendingSince == nil {
+		t.Fatalf("delta did not preserve one installation and both durable signals: %+v", current)
+	}
+
+	capture.Items, capture.Coverage, capture.Reason = nil, "unavailable", "collector_error"
+	sendBridgeCapture(t, send, &producer, capture, "baseline", "coverage_only", true)
+	unavailable := state().surface(surface)
+	if state().Presence != before+installed-1 || unavailable.AcceptedRevision != 2 || unavailable.CoverageRevision != 3 ||
+		unavailable.Coverage != "unavailable" || !sameBridgePending(current, unavailable) {
+		t.Fatalf("coverage-only retry changed the accepted projection or pending signals: %+v", unavailable)
+	}
+}
+
+func sameBridgePending(first, second inventoryWebBridgeSurface) bool {
+	return first.PendingSince != nil && second.PendingSince != nil && *first.PendingSince == *second.PendingSince &&
+		first.SOCPendingSince != nil && second.SOCPendingSince != nil && *first.SOCPendingSince == *second.SOCPendingSince
+}
+
+func sendBridgeCapture(t *testing.T, send func(string, string, any, int) map[string]any,
+	producer *securityinventory.ProducerState, capture securityinventory.Capture, kind, status string, replay bool) {
+	t.Helper()
+	id := fmt.Sprintf("inventory-surface-fixture-%02d", producer.LastIssued+1)
+	staged, err := producer.Stage(capture, id, false)
+	if err != nil || !staged || len(producer.Pending) != 1 || producer.Pending[0].Kind != kind {
+		t.Fatalf("could not stage the expected %s: %v", kind, err)
+	}
+	page := producer.Pending[0]
+	if result := send(http.MethodPost, "", page, http.StatusOK); result["status"] != status {
+		t.Fatalf("Web returned %v, expected %s", result["status"], status)
+	}
+	if replay {
+		if result := send(http.MethodPost, "", page, http.StatusOK); result["status"] != status {
+			t.Fatalf("retry returned %v, expected %s", result["status"], status)
+		}
+	}
+	if err := producer.Resolve(page.Header, status); err != nil {
+		t.Fatalf("producer could not confirm Web receipt: %v", err)
+	}
 }
 
 func verifyContainerdImage(t *testing.T, send func(string, string, any, int) map[string]any,
@@ -185,7 +315,32 @@ func sendInventoryThroughHub(t *testing.T, proxy *httptest.Server, relay config.
 	return result
 }
 
-func newInventoryWebBridge(t *testing.T, root string) (*httptest.Server, func() int) {
+type inventoryWebBridgeSurface struct {
+	Source           string  `json:"source"`
+	Instance         string  `json:"instance"`
+	AcceptedRevision int     `json:"accepted_revision"`
+	CoverageRevision int     `json:"coverage_revision"`
+	Coverage         string  `json:"coverage"`
+	PendingSince     *string `json:"pending_since"`
+	SOCPendingSince  *string `json:"soc_pending_since"`
+}
+
+type inventoryWebBridgeState struct {
+	Presence     int                         `json:"presence"`
+	StoredBodies int                         `json:"stored_bodies"`
+	Surfaces     []inventoryWebBridgeSurface `json:"surfaces"`
+}
+
+func (s inventoryWebBridgeState) surface(surface securityinventory.Surface) inventoryWebBridgeSurface {
+	for _, row := range s.Surfaces {
+		if row.Source == surface.Source && row.Instance == surface.Instance {
+			return row
+		}
+	}
+	return inventoryWebBridgeSurface{}
+}
+
+func newInventoryWebBridge(t *testing.T, root string) (*httptest.Server, func() inventoryWebBridgeState) {
 	t.Helper()
 	proc := exec.Command("php", filepath.Join(root, "common/tests/_support/security-inventory-relay-bridge.php"))
 	in, err := proc.StdinPipe()
@@ -210,7 +365,7 @@ func newInventoryWebBridge(t *testing.T, root string) (*httptest.Server, func() 
 	scanner := bufio.NewScanner(out)
 	scanner.Buffer(make([]byte, 4096), 128*1024)
 	var mutex sync.Mutex
-	lastPresence := 0
+	var lastState inventoryWebBridgeState
 	return httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			body, err := io.ReadAll(r.Body)
 			if err != nil {
@@ -229,21 +384,21 @@ func newInventoryWebBridge(t *testing.T, root string) (*httptest.Server, func() 
 			err = json.NewEncoder(in).Encode(map[string]any{"method": r.Method, "path": r.URL.Path, "query": r.URL.RawQuery,
 				"headers": headers, "body": string(body)})
 			var reply struct {
-				Status   int             `json:"status"`
-				Body     json.RawMessage `json:"body"`
-				Presence int             `json:"presence"`
+				Status int             `json:"status"`
+				Body   json.RawMessage `json:"body"`
+				inventoryWebBridgeState
 			}
 			if err != nil || !scanner.Scan() || json.Unmarshal(scanner.Bytes(), &reply) != nil || reply.Status < 100 {
 				t.Error("Web inventory bridge did not return a response")
 				w.WriteHeader(http.StatusBadGateway)
 				return
 			}
-			lastPresence = reply.Presence
+			lastState = reply.inventoryWebBridgeState
 			w.WriteHeader(reply.Status)
 			_, _ = w.Write(reply.Body)
-		})), func() int {
+		})), func() inventoryWebBridgeState {
 			mutex.Lock()
 			defer mutex.Unlock()
-			return lastPresence
+			return lastState
 		}
 }

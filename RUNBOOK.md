@@ -377,6 +377,41 @@ imagem em tarefa ativa com referência por digest e manifesto local de
 plataforma. Para reverter a coleta, desligar o opt-in de inventário de
 contêineres e preservar os checkpoints.
 
+Para pacotes dpkg de uma tarefa containerd, a superfície usa
+`containerd-dpkg.<id>`. Gere o ID a partir dos valores exatos da tarefa
+e do namespace já configurado no Agente. O comando produz somente o
+sufixo em base64url.
+
+```sh
+printf '%s\0%s' "$inventory_namespace" "$inventory_task" |
+  openssl dgst -sha256 -binary |
+  openssl base64 -A | tr '+/' '-_' | tr -d '='
+```
+
+Autorize a superfície individual no backend. O Agente exige tarefa
+`RUNNING`, folha de cgroup igual ao ID da tarefa ou
+`cri-containerd-<task_id>.scope` e acesso de leitura já concedido pelo
+host. A leitura de `/var/lib/dpkg/status` exige suporte a `openat2` e
+recusa links e montagens intermediárias. Quando qualquer verificação
+falhar, confira o motivo de cobertura no censo. O inventário de imagens
+continua com sua autorização própria.
+
+No laboratório containerd, execute
+`go test -count=1 -v ./internal/platform/collectors/packageinventory -run '^TestNativeContainerdDPKGInventory$'`
+com `AICEBERG_TEST_CONTAINERD_DPKG_SOCKET`,
+`AICEBERG_TEST_CONTAINERD_DPKG_NAMESPACE` e
+`AICEBERG_TEST_CONTAINERD_DPKG_TASK` da fixture Debian em execução.
+Guarde o total de instalações e a cobertura.
+
+Para RPM SQLite, use `docker-rpm.<id>` ou `containerd-rpm.<id>`.
+O sufixo Docker é o ID completo de 32 bytes codificado em base64url sem
+padding. O sufixo containerd é calculado da mesma forma que no coletor
+dpkg. O host precisa do `/usr/bin/rpm` com backend SQLite. A captura
+confere a base e o WAL, consulta uma cópia temporária privada e remove a
+cópia após a consulta. Uma base em mudança, em montagem recusada ou em
+formato legado permanece sem cobertura completa. Confira o motivo no
+censo antes de expandir o piloto.
+
 ### Coleta de PHP em execução no Linux
 
 Quando a conta do Agente não puder ler os executáveis ativos em `/proc`,
@@ -411,6 +446,15 @@ No rollback, desligar o timer, esperar eventual execução em andamento
 e retirar o opt-in no Agente. Preservar o checkpoint e a evidência
 aceita no backend.
 
+Para observar módulos dinâmicos, autorize `php_runtime/modules` e
+ative `AICEBERG_AGENT_ENABLE_PHP_MODULE_INVENTORY=true` no Agente.
+Se o Agente consome o snapshot, defina o mesmo opt-in no drop-in do
+coletor. O resultado separado usa `/run/aiceberg-php-runtime/modules.json`
+com os mesmos controles de acesso e frescor. Confirme a captura no
+censo e confira nome, SAPI e SHA-256 de um módulo esperado, sem copiar
+os mapas do processo. No rollback, retire o opt-in com o checkpoint
+preservado. O snapshot principal mantém seu nome e seu conteúdo.
+
 ### Qualificação do inventário do Registro Windows
 
 Em Windows x64 autorizado, usar um host com aplicações cadastradas
@@ -422,6 +466,38 @@ O ensaio lê as duas visões sem instalar software nem gravar no
 Registro. Guardar apenas contagens, duração e versão do Windows.
 Para o piloto assinado, comparar depois a revisão aceita e a cobertura
 no SOC com o recibo do Agente no ativo autorizado.
+
+Para um piloto gerenciado do Registro, a conta do Agente precisa da
+chave `REMOTE_CONFIG_SIGNATURE_SECRET` já provisionada. O Web autoriza
+somente escopos exatos na configuração privada
+`AGENT_SECURITY_INVENTORY_MANAGED_WINDOWS_SCOPES`. A lista usa
+`cliente/agente/ativo`, separados por vírgula, e começa vazia. Mantenha
+a habilitação do cliente e o vínculo `windows_registry/host`. Valores
+locais explícitos que desabilitam qualquer trava continuam prevalecendo.
+No rollback, retire o escopo da lista e confira que a consulta seguinte
+não traz a permissão. Desabilitar a funcionalidade do cliente revoga o
+acesso no Web.
+
+O checkpoint no Windows exige ACL protegida para a conta do serviço,
+SYSTEM e administradores. O Agente pode proteger um diretório vazio de
+proprietário confiável deixado por uma versão antiga. Se houver arquivos
+em uma pasta com ACL incompatível, preserve o conteúdo e trate a
+retomada como reconciliação de geração.
+
+Para PHP portátil, autorize `php_runtime/windows-portable` e configure
+`AICEBERG_AGENT_WINDOWS_PORTABLE_PHP_PATHS` no Agente com os caminhos
+completos das DLLs do motor, separados por ponto e vírgula. Exemplo de
+valor local `C:\Ferramentas\php\php8.dll;D:\Aplicacoes\php\php8ts.dll`.
+O Agente mantém a trava geral de inventário. A captura aceita até 16
+arquivos em volumes locais fixos, recusa redirecionamentos e lê a
+versão sem carregar a DLL. No censo, confira cobertura, versão,
+arquitetura e build do Windows. No rollback, desabilite a superfície e
+preserve a projeção aceita.
+
+Para a prova nativa de laboratório, defina `AICEBERG_TEST_PHP_PE_ENGINE`
+com o caminho da DLL oficial e `AICEBERG_TEST_PHP_PE_VERSION` com a
+versão esperada. Em Windows x64, execute
+`go test -count=1 -v ./internal/platform/collectors/packageinventory -run '^TestNativeWindowsPortablePHP$'`.
 
 ### PKG-65 - Kubernetes DaemonSet e Helm inicial
 
