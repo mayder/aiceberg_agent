@@ -1,13 +1,17 @@
 package packageinventory
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/you/aiceberg_agent/internal/domain/securityinventory"
+	"golang.org/x/sys/unix"
 )
 
 func TestPHPModuleMappingAcceptsOnlyKnownExecutableExtensionPaths(t *testing.T) {
@@ -55,6 +59,40 @@ func TestPHPRuntimeModuleSnapshotIsIndependent(t *testing.T) {
 	module.Items[0].NativeVersion = "8.3.36"
 	if err := validatePHPRuntimeSnapshot(module, module.Surface, time.Now()); !errors.Is(err, errPHPRuntimeSnapshot) {
 		t.Fatalf("runtime version accepted as a module fingerprint: %v", err)
+	}
+}
+
+func TestPHPModuleFingerprintAcceptsLargeModuleWithinBudget(t *testing.T) {
+	const size = 8_653_120 // Size of the fileinfo module observed on the installed pilot.
+	path := filepath.Join(t.TempDir(), "fileinfo.so")
+	header := []byte{0x7f, 'E', 'L', 'F', 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 62, 0}
+	data := make([]byte, size)
+	copy(data, header)
+	data[len(data)-1] = 42
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	var stat unix.Stat_t
+	if err := unix.Stat(path, &stat); err != nil {
+		t.Fatal(err)
+	}
+	mapping := phpModuleMapping{path: path, inode: stat.Ino, major: unix.Major(stat.Dev), minor: unix.Minor(stat.Dev)}
+	scan := phpModuleScan{fileBudget: size, cache: make(map[phpModuleMapping]phpModuleContent)}
+	got, err := scan.readModuleContent(t.Context(), mapping)
+	want := sha256.Sum256(data)
+	if err != nil || got.arch != "amd64" || got.fingerprint != "sha256:"+hex.EncodeToString(want[:]) || scan.fileBudget != 0 {
+		t.Fatalf("large module was not captured correctly: content=%+v budget=%d err=%v", got, scan.fileBudget, err)
+	}
+	scan = phpModuleScan{fileBudget: size - 1}
+	if _, err := scan.readModuleContent(t.Context(), mapping); !errors.Is(err, errTooManyRows) {
+		t.Fatalf("total budget exceeded: %v", err)
+	}
+	if err := os.Truncate(path, maxPHPModuleFile+1); err != nil {
+		t.Fatal(err)
+	}
+	scan.fileBudget = maxPHPModulesRead
+	if _, err := scan.readModuleContent(t.Context(), mapping); !errors.Is(err, errTooManyRows) {
+		t.Fatalf("per-module budget exceeded: %v", err)
 	}
 }
 

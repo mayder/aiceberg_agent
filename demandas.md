@@ -1638,4 +1638,9 @@ Recibo: docs/evidence/telemetry-delivery-20261125.md.
 - [ ] Qualificar módulos dinâmicos e PHP em execução no piloto instalado,
   Windows, portáteis e imagens containerd na frota. Declarar cobertura
   ausente onde não há fonte.
+  No Inspect, a captura de módulos com a `0.8.72-rc.10` ficou parcial.
+  O módulo `fileinfo` mapeado tinha 8.653.120 bytes, acima do limite de
+  8 MiB por arquivo. A correção usa leitura em blocos e permite 16 MiB
+  por módulo dentro do teto agregado de 64 MiB. Falta publicar a correção
+  assinada e confirmar o aceite de `php_runtime/modules` no piloto.
 - [ ] Validar o fluxo completo em piloto assinado com orçamento de frota.

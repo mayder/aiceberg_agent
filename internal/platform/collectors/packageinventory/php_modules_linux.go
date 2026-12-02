@@ -22,7 +22,7 @@ const (
 	phpModulesInstance = "modules"
 	maxPHPMapsFile     = 512 << 10
 	maxPHPMapsTotal    = 8 << 20
-	maxPHPModuleFile   = 8 << 20
+	maxPHPModuleFile   = 16 << 20
 	maxPHPModulesRead  = 64 << 20
 	maxPHPModuleItems  = 512
 )
@@ -290,26 +290,47 @@ func readPHPModuleFingerprint(ctx context.Context, fd int, before unix.Stat_t) (
 		return phpModuleContent{}, err
 	}
 	defer file.Close()
-	raw, err := io.ReadAll(io.LimitReader(file, before.Size+1))
+	var header [20]byte
+	if _, err := io.ReadFull(file, header[:]); err != nil {
+		return phpModuleContent{}, errPHPModuleChanged
+	}
+	arch := phpELFArchitecture(header[:])
+	if arch == "" || !isPHPELFSharedObject(header[:]) {
+		return phpModuleContent{}, errPHPModuleChanged
+	}
+	digest, err := hashPHPModule(ctx, file, header[:], before.Size-int64(len(header)))
 	if err != nil {
 		return phpModuleContent{}, err
-	}
-	if err := ctx.Err(); err != nil {
-		return phpModuleContent{}, err
-	}
-	if int64(len(raw)) != before.Size || len(raw) < 20 {
-		return phpModuleContent{}, errPHPModuleChanged
-	}
-	arch := phpELFArchitecture(raw[:20])
-	if arch == "" || !isPHPELFSharedObject(raw[:20]) {
-		return phpModuleContent{}, errPHPModuleChanged
 	}
 	var after unix.Stat_t
 	if err := unix.Fstat(fd, &after); err != nil || !samePHPModuleStat(before, after) {
 		return phpModuleContent{}, errPHPModuleChanged
 	}
-	digest := sha256.Sum256(raw)
-	return phpModuleContent{stat: after, arch: arch, fingerprint: "sha256:" + hex.EncodeToString(digest[:])}, nil
+	return phpModuleContent{stat: after, arch: arch, fingerprint: digest}, nil
+}
+
+func hashPHPModule(ctx context.Context, file io.Reader, header []byte, remaining int64) (string, error) {
+	hash := sha256.New()
+	hash.Write(header)
+	var buffer [64 * 1024]byte
+	for remaining > 0 {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		chunk := buffer[:min(remaining, int64(len(buffer)))]
+		if _, err := io.ReadFull(file, chunk); err != nil {
+			return "", errPHPModuleChanged
+		}
+		hash.Write(chunk)
+		remaining -= int64(len(chunk))
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if _, err := io.ReadFull(file, buffer[:1]); err != io.EOF {
+		return "", errPHPModuleChanged
+	}
+	return "sha256:" + hex.EncodeToString(hash.Sum(nil)), nil
 }
 
 func isPHPELFSharedObject(header []byte) bool {
