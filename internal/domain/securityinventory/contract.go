@@ -157,7 +157,8 @@ func (i Item) validInstallation() bool {
 	default:
 		return false
 	}
-	return validLabel(i.NativeName) && validLabel(i.NativeVersion) && keyPattern.MatchString(i.Architecture) &&
+	versionKnownOrAbsentInRegistry := validLabel(i.NativeVersion) || (i.Ecosystem == "windows_registry" && i.NativeVersion == "")
+	return validLabel(i.NativeName) && versionKnownOrAbsentInRegistry && keyPattern.MatchString(i.Architecture) &&
 		optionalLabel(i.Vendor) && optionalLabel(i.Product)
 }
 

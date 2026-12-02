@@ -56,8 +56,10 @@ func paginate(header Header, items []Item) ([][]Item, error) {
 	overhead := len(maxHeader)
 	groups := make([][]Item, 0, 1)
 	start, bytesUsed := 0, overhead
+	windowsRegistry := header.Surface.Source == "windows_registry" && header.Surface.Instance == "host" && header.Surface.OS == "windows"
 	for index, item := range items {
-		if !item.valid(header.Kind) || (index > 0 && items[index-1].InstallationID == item.InstallationID) {
+		missingRequiredVersion := item.Operation != "remove" && item.NativeVersion == "" && !windowsRegistry
+		if !item.valid(header.Kind) || missingRequiredVersion || (index > 0 && items[index-1].InstallationID == item.InstallationID) {
 			return nil, ErrInvalidItem
 		}
 		encoded, err := json.Marshal(item)

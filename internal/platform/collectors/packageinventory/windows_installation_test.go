@@ -59,9 +59,17 @@ func TestRegistryInstallationKeepsIdentityAcrossMetadataChanges(t *testing.T) {
 }
 
 func TestRegistryInstallationRejectsInvalidMetadata(t *testing.T) {
-	for _, version := range []string{"", "  ", "1\n2", strings.Repeat("a", 256)} {
+	for _, version := range []string{"1\n2", strings.Repeat("a", 256)} {
 		if _, ok := registryInstallation("64", "key", "Name", version, ""); ok {
 			t.Fatalf("accepted invalid version %q", version)
 		}
+	}
+}
+
+func TestRegistryInstallationPreservesPresenceWithoutDisplayVersion(t *testing.T) {
+	unversioned, ok := registryInstallation("64", "{Key}", "Program", "", "Vendor")
+	versioned, valid := registryInstallation("64", "{Key}", "Program", "1.0", "Vendor")
+	if !ok || !valid || unversioned.NativeVersion != "" || unversioned.InstallationID != versioned.InstallationID {
+		t.Fatalf("registry entry without a version lost its identity or gained version evidence: %+v", unversioned)
 	}
 }

@@ -1643,4 +1643,7 @@ Recibo: docs/evidence/telemetry-delivery-20261125.md.
   8 MiB por arquivo. A correção usa leitura em blocos e permite 16 MiB
   por módulo dentro do teto agregado de 64 MiB. Falta publicar a correção
   assinada e confirmar o aceite de `php_runtime/modules` no piloto.
+  No Windows 71, duas entradas do Registro sem `DisplayVersion` tornaram
+  parcial o primeiro recibo. A correção preserva sua presença e omite a
+  versão ausente. Publicar o receptor compatível antes da candidata do Agente.
 - [ ] Validar o fluxo completo em piloto assinado com orçamento de frota.

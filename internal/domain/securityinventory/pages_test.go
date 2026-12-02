@@ -25,10 +25,23 @@ func TestPagesMatchWebInventoryFixture(t *testing.T) {
 	if err := json.Unmarshal(raw, &fixture); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"baseline", "delta", "partial"} {
+	for _, name := range []string{"baseline", "delta", "partial", "windows_without_version"} {
 		t.Run(name, func(t *testing.T) {
 			verifyWebPages(t, fixture[name])
 		})
+	}
+}
+
+func TestBuildPagesLimitsUnknownVersionToWindowsRegistryHost(t *testing.T) {
+	header, item := fixtureHeader(), fixtureItem(1)
+	item.Ecosystem, item.NativeVersion = "windows_registry", ""
+	if _, err := BuildPages(header, []Item{item}); err != ErrInvalidItem {
+		t.Fatalf("missing version accepted on a non-registry surface: %v", err)
+	}
+	header.Surface = Surface{Source: "windows_registry", Instance: "host", OS: "windows", OSRelease: "10.0.20348", Architecture: "amd64"}
+	item.Ecosystem = "rpm"
+	if _, err := BuildPages(header, []Item{item}); err != ErrInvalidItem {
+		t.Fatalf("versionless RPM item accepted: %v", err)
 	}
 }
 
