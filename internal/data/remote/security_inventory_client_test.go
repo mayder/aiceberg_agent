@@ -21,9 +21,19 @@ import (
 )
 
 func TestSecurityInventoryDeliveryResumesDurablePagesOverHTTPS(t *testing.T) {
+	t.Run("storage unavailable", func(t *testing.T) {
+		verifyInventoryDeliveryResume(t, false, securityinventory.ErrDeliveryUnavailable)
+	})
+	t.Run("collection paused by policy", func(t *testing.T) {
+		verifyInventoryDeliveryResume(t, true, securityinventory.ErrInventoryDisabled)
+	})
+}
+
+func verifyInventoryDeliveryResume(t *testing.T, pauseOnSecondPage bool, wantError error) {
+	t.Helper()
 	store, file, binding := provisionInventoryFixture(t)
 	capture := inventoryCaptureFixture()
-	sink := &inventoryFixtureReceiver{seen: make(map[int][]byte)}
+	sink := &inventoryFixtureReceiver{seen: make(map[int][]byte), pauseOnSecondPage: pauseOnSecondPage}
 	server := httptest.NewTLSServer(sink)
 	t.Cleanup(server.Close)
 	client := inventoryFixtureClient(server, binding, store.ClaimID())
@@ -36,8 +46,8 @@ func TestSecurityInventoryDeliveryResumesDurablePagesOverHTTPS(t *testing.T) {
 	}
 	if err := securityinventory.RunCycle(t.Context(), store, client, false, func(context.Context) (securityinventory.Capture, error) {
 		return capture, nil
-	}); !errors.Is(err, securityinventory.ErrDeliveryUnavailable) {
-		t.Fatalf("503 must preserve the outstanding collection: %v", err)
+	}); !errors.Is(err, wantError) {
+		t.Fatalf("expected %v and a preserved collection, got %v", wantError, err)
 	}
 	if pending, err := store.Pending(t.Context()); err != nil || len(pending) != 2 {
 		t.Fatalf("expected a complete persisted collection: %v", err)
@@ -50,6 +60,9 @@ func TestSecurityInventoryDeliveryResumesDurablePagesOverHTTPS(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
+	if pauseOnSecondPage {
+		verifyPausedInventoryPlan(t, client, binding, sink)
+	}
 	if err := inventoryFixtureClient(server, binding, store.ClaimID()).ClaimBinding(t.Context(), binding); err != nil {
 		t.Fatalf("reopened claim should be idempotent: %v", err)
 	}
@@ -82,6 +95,19 @@ func TestSecurityInventoryDeliveryResumesDurablePagesOverHTTPS(t *testing.T) {
 	if got[0].Operation != "remove" || got[1].Operation != "update" || got[2].Operation != "install" {
 		t.Fatalf("expected explicit remove, update and install: %+v", got)
 	}
+}
+
+func verifyPausedInventoryPlan(t *testing.T, client *SecurityInventoryClient, binding securityinventory.Binding, sink *inventoryFixtureReceiver) {
+	t.Helper()
+	if _, _, err := client.FetchBindings(t.Context(), nil); !errors.Is(err, securityinventory.ErrInventoryDisabled) {
+		t.Fatalf("paused policy must refuse the plan, got %v", err)
+	}
+	if err := client.ClaimBinding(t.Context(), binding); !errors.Is(err, securityinventory.ErrInventoryDisabled) {
+		t.Fatalf("paused policy must refuse the claim, got %v", err)
+	}
+	sink.mu.Lock()
+	sink.paused = false
+	sink.mu.Unlock()
 }
 
 func TestSecurityInventoryCheckpointNeverRecreatesLostOrForeignState(t *testing.T) {
@@ -123,12 +149,14 @@ func TestSecurityInventoryRelayWithoutVerifiedHubNeverFallsBackToCloud(t *testin
 }
 
 type inventoryFixtureReceiver struct {
-	mu        sync.Mutex
-	seen      map[int][]byte
-	attempts  int
-	duplicate bool
-	unchanged bool
-	claimID   string
+	mu                sync.Mutex
+	seen              map[int][]byte
+	attempts          int
+	duplicate         bool
+	unchanged         bool
+	claimID           string
+	pauseOnSecondPage bool
+	paused            bool
 }
 
 func (s *inventoryFixtureReceiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -138,6 +166,10 @@ func (s *inventoryFixtureReceiver) ServeHTTP(w http.ResponseWriter, r *http.Requ
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.paused {
+		writeInventoryFixtureDisabled(w)
+		return
+	}
 	if r.URL.Path == securityInventoryPath+"/bindings" && r.Method == http.MethodGet {
 		_, _ = io.WriteString(w, `{"status":"ok","bindings":[{"scope":{"client_id":3,"agent_id":7,"asset_id":9},"source":"dpkg","instance":"host","generation":2,"claimed":false}],"next":null}`)
 		return
@@ -172,6 +204,11 @@ func (s *inventoryFixtureReceiver) ServeHTTP(w http.ResponseWriter, r *http.Requ
 	}
 	s.attempts++
 	if s.attempts == 2 {
+		if s.pauseOnSecondPage {
+			s.paused = true
+			writeInventoryFixtureDisabled(w)
+			return
+		}
 		w.WriteHeader(http.StatusServiceUnavailable)
 		_, _ = io.WriteString(w, `{"status":"inventory_storage_unavailable"}`)
 		return
@@ -186,6 +223,11 @@ func (s *inventoryFixtureReceiver) ServeHTTP(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	_, _ = io.WriteString(w, `{"status":"apply"}`)
+}
+
+func writeInventoryFixtureDisabled(w http.ResponseWriter) {
+	w.WriteHeader(http.StatusForbidden)
+	_, _ = io.WriteString(w, `{"status":"inventory_disabled"}`)
 }
 
 func provisionInventoryFixture(t *testing.T) (*securityinventorystate.Store, string, securityinventory.Binding) {

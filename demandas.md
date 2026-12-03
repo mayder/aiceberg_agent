@@ -1589,6 +1589,10 @@ Recibo: docs/evidence/telemetry-delivery-20261125.md.
 - [x] Repetir a coleta após o primeiro timeout em cinco minutos, com
   estado persistido e prioridade para a entrega pendente. Se houver
   novo timeout, voltar à cadência normal até sair desse estado.
+- [x] Interromper o plano quando a API desabilitar o inventário durante
+  a reivindicação ou a entrega; preservar o checkpoint para voltar a
+  enviar a mesma revisão após reabilitação. Validado em HTTPS e no
+  agendador Linux arm64.
 - [x] Integrar o encaminhamento pelo HUB. Qualificar relay → HUB → Web em
   dois trechos HTTPS no laboratório, com as rotas Yii2 reais.
 - [ ] Validar o ciclo instalado e a capacidade no piloto autorizado.

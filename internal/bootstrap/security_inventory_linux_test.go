@@ -164,6 +164,36 @@ func TestManagedInventorySchedulerStopsWithoutCurrentGrant(t *testing.T) {
 	}
 }
 
+func TestSecurityInventorySchedulerStopsCurrentPlanWhenPolicyIsPaused(t *testing.T) {
+	now := time.Now().UTC()
+	fixture := newScheduledInventoryFixture(t, now)
+	fixture.deliveryError = securityinventory.ErrInventoryDisabled
+	scheduler := fixture.scheduler()
+	other := fixture.binding
+	other.Scope.AssetID++
+	scheduler.fetch = func(context.Context, *remote.SecurityInventoryCursor) ([]remote.SecurityInventoryBinding, *remote.SecurityInventoryCursor, error) {
+		return []remote.SecurityInventoryBinding{{Binding: fixture.binding}, {Binding: other}}, nil, nil
+	}
+	claims := 0
+	client := scheduler.client
+	scheduler.client = func(id string) inventoryBoundClient {
+		claims++
+		return client(id)
+	}
+	if delay := scheduler.tick(t.Context(), now); delay != securityInventoryRetry ||
+		scheduler.cursor != nil || claims != 1 || fixture.captures != 1 || len(fixture.sent) != 1 {
+		t.Fatal("paused policy must stop the remaining bindings immediately and reset the cursor")
+	}
+
+	fixture.deliveryError = nil
+	fixture.now = now.Add(securityInventoryRetry)
+	fixture.scheduler().tick(t.Context(), fixture.now)
+	if fixture.captures != 1 || len(fixture.sent) != 2 || fixture.sent[0].Header != fixture.sent[1].Header ||
+		fixture.sent[0].InventorySHA256 != fixture.sent[1].InventorySHA256 {
+		t.Fatal("resuming the plan must reattempt the same persisted collection")
+	}
+}
+
 func TestSecurityInventorySchedulerRetriesCaptureTimeoutOnceAcrossRestarts(t *testing.T) {
 	start := time.Date(2026, 12, 2, 20, 0, 0, 0, time.UTC)
 	fixture := newScheduledInventoryFixture(t, start)
@@ -228,14 +258,15 @@ func TestSecurityInventorySchedulerNativeDpkg(t *testing.T) {
 }
 
 type scheduledInventoryFixture struct {
-	dir      string
-	now      time.Time
-	binding  securityinventory.Binding
-	claimID  string
-	captures int
-	sent     []securityinventory.Page
-	fail     bool
-	disabled bool
+	dir           string
+	now           time.Time
+	binding       securityinventory.Binding
+	claimID       string
+	captures      int
+	sent          []securityinventory.Page
+	fail          bool
+	disabled      bool
+	deliveryError error
 }
 
 func newScheduledInventoryFixture(t *testing.T, now time.Time) *scheduledInventoryFixture {
@@ -284,6 +315,9 @@ func (c *scheduledInventoryClient) ClaimBinding(_ context.Context, binding secur
 
 func (c *scheduledInventoryClient) SendPage(_ context.Context, page securityinventory.Page) (securityinventory.Receipt, error) {
 	c.fixture.sent = append(c.fixture.sent, page)
+	if c.fixture.deliveryError != nil {
+		return securityinventory.Receipt{}, c.fixture.deliveryError
+	}
 	if c.fixture.fail {
 		return securityinventory.Receipt{}, securityinventory.ErrDeliveryUnavailable
 	}

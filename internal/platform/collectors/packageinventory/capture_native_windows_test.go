@@ -2,6 +2,7 @@ package packageinventory
 
 import (
 	"context"
+	"errors"
 	"os"
 	"testing"
 	"time"
@@ -29,7 +30,24 @@ func TestNativeWindowsSecurityInventoryViews(t *testing.T) {
 		seen[item.InstallationID] = true
 	}
 	counts := validateNativeRegistryViews(t, seen)
+	validateNativeRegistryBudget(t)
 	t.Logf("HKLM x64 release=%s, 64-bit=%d, 32-bit=%d, capture=%s", capture.Surface.OSRelease, counts[0], counts[1], elapsed)
+}
+
+func validateNativeRegistryBudget(t *testing.T) {
+	t.Helper()
+	view := inventoryRegistryView{"64", registry.WOW64_64KEY}
+	items, visited, err := readInventoryRegistryView(t.Context(), view, 0)
+	if !errors.Is(err, errRegistryInventoryLimit) || len(items) != 0 || visited != 0 {
+		t.Fatalf("exhausted budget must stop the nonempty native view before enumeration, got %d items, %d visits, %v",
+			len(items), visited, err)
+	}
+	expired, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer cancel()
+	items, visited, err = readInventoryRegistryView(expired, view, windowsInventoryLimit)
+	if !errors.Is(err, context.DeadlineExceeded) || len(items) != 0 || visited != 0 {
+		t.Fatalf("expired deadline must stop native registry access, got %d items, %d visits, %v", len(items), visited, err)
+	}
 }
 
 func validateNativeRegistryViews(t *testing.T, seen map[string]bool) [2]int {

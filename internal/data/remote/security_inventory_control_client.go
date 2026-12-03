@@ -89,6 +89,9 @@ func (c *SecurityInventoryClient) ClaimBinding(ctx context.Context, binding secu
 	if err != nil {
 		return err
 	}
+	if status == http.StatusForbidden && reply.Status == "inventory_disabled" {
+		return securityinventory.ErrInventoryDisabled
+	}
 	if (status == http.StatusConflict && reply.Status == "inventory_claim_conflict") ||
 		(status == http.StatusForbidden && reply.Status == "inventory_generation_not_authorized") {
 		return securityinventory.ErrReconcile

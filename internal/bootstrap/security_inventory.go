@@ -116,14 +116,10 @@ func (s *securityInventoryScheduler) run(ctx context.Context, identity string) {
 func (s *securityInventoryScheduler) tick(ctx context.Context, now time.Time) time.Duration {
 	bindings, next, err := s.fetch(ctx, s.cursor)
 	if err != nil {
-		s.cursor = nil
 		if ctx.Err() == nil && !errors.Is(err, securityinventory.ErrInventoryDisabled) {
 			s.log.Info(logger.KV("security inventory plan unavailable", "route", "security-inventory/bindings"))
 		}
-		if s.managedSecret != "" {
-			return securityInventoryManagedIdle
-		}
-		return securityInventoryRetry
+		return s.deferPlan()
 	}
 	for binding, due := range s.due {
 		if now.Sub(due.due) > securityInventoryRefresh {
@@ -154,6 +150,9 @@ func (s *securityInventoryScheduler) tick(ctx context.Context, now time.Time) ti
 		}
 		processed++
 		due, err := s.processWithDeadline(ctx, row, now, changed, deadline)
+		if errors.Is(err, securityinventory.ErrInventoryDisabled) {
+			return s.deferPlan()
+		}
 		if err != nil && ctx.Err() == nil {
 			s.log.Info(logger.KV("security inventory cycle deferred", "asset_id", binding.Scope.AssetID,
 				"source", binding.Source, "generation", binding.Generation, "code", inventoryCycleError(err)))
@@ -165,6 +164,14 @@ func (s *securityInventoryScheduler) tick(ctx context.Context, now time.Time) ti
 		return securityInventoryManagedIdle
 	}
 	return securityInventoryPoll
+}
+
+func (s *securityInventoryScheduler) deferPlan() time.Duration {
+	s.cursor = nil
+	if s.managedSecret != "" {
+		return securityInventoryManagedIdle
+	}
+	return securityInventoryRetry
 }
 
 func (s *securityInventoryScheduler) bindingDeadline(row remote.SecurityInventoryBinding, now time.Time) (time.Time, bool) {

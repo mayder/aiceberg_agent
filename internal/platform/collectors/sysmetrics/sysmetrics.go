@@ -915,8 +915,14 @@ func (c *collector) Collect(ctx context.Context) ([]byte, error) {
 		s.Capabilities["agent"] = false
 	}
 
+	var packageInventory []rpmPkg
+	var readPackages sync.Once
+	packages := func(ctx context.Context) []rpmPkg {
+		readPackages.Do(func() { packageInventory = listLinuxPackages(ctx) })
+		return packageInventory
+	}
 	if p.Vulns {
-		cves := detectCVEs(ctx, p)
+		cves := detectCVEs(ctx, p, packages)
 		if len(cves) > 0 {
 			s.Vulns = &vulnsSnap{CVEs: cves}
 		}
@@ -925,7 +931,7 @@ func (c *collector) Collect(ctx context.Context) ([]byte, error) {
 		s.Capabilities["vulns"] = false
 	}
 	if p.Inventory {
-		inv := collectInventory(ctx)
+		inv := collectInventory(ctx, packages)
 		hasInventory := len(inv.LinuxRPMPackages) > 0 ||
 			len(inv.WinApps) > 0 ||
 			len(inv.WinHotfixes) > 0 ||
@@ -2152,7 +2158,7 @@ func topProcesses(ctx context.Context, topCPU, topMem int) []procSnapshot {
 
 // detectCVEs retorna uma lista de CVEs conhecidas para o host.
 // Combina heurísticas locais e, se disponível, matching com assinaturas em data/cve_signatures.jsonl.
-func detectCVEs(ctx context.Context, prefs config.CollectPrefs) []string {
+func detectCVEs(ctx context.Context, prefs config.CollectPrefs, packages func(context.Context) []rpmPkg) []string {
 	seen := make(map[string]struct{})
 	add := func(id string) {
 		if id != "" {
@@ -2220,7 +2226,7 @@ func detectCVEs(ctx context.Context, prefs config.CollectPrefs) []string {
 		add("CVE-UNKNOWN-NO-DB")
 	}
 	// Regras a partir de assinaturas locais ou remotas (quando existirem).
-	inv := detectPackages(ctx)
+	inv := indexPackageVersions(packages(ctx))
 	for _, sig := range loadCveSignatures(prefs.CVESignaturesURL) {
 		if sig.OS != "" && sig.OS != runtime.GOOS {
 			continue
@@ -2275,13 +2281,13 @@ func parseSSHVersion(out string) string {
 }
 
 // collectInventory retorna inventário para CVE: pacotes Linux (EVR), repos, kernel ou hotfix/apps/features Windows.
-func collectInventory(ctx context.Context) inventorySnap {
+func collectInventory(ctx context.Context, packages func(context.Context) []rpmPkg) inventorySnap {
 	var inv inventorySnap
 	switch runtime.GOOS {
 	case "linux":
 		linuxCtx, cancel := boundedContext(ctx, linuxInventoryTimeout)
 		defer cancel()
-		inv.LinuxRPMPackages = listLinuxPackages(linuxCtx)
+		inv.LinuxRPMPackages = packages(linuxCtx)
 		inv.OSRelease = readOSRelease()
 		inv.Kernel = collectKernelInfo(linuxCtx, inv.LinuxRPMPackages)
 		inv.Repos = collectLinuxRepos(linuxCtx)
@@ -2293,10 +2299,9 @@ func collectInventory(ctx context.Context) inventorySnap {
 	return inv
 }
 
-// detectPackages retorna mapa pacote->versão a partir de dpkg/rpm (best effort).
-func detectPackages(ctx context.Context) map[string]string {
+func indexPackageVersions(packages []rpmPkg) map[string]string {
 	out := make(map[string]string)
-	for _, pkg := range listLinuxPackages(ctx) {
+	for _, pkg := range packages {
 		out[pkg.Name] = pkg.Version
 	}
 	return out

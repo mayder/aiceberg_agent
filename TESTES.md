@@ -1553,6 +1553,13 @@ No piloto, a captura RPM sob a cota de CPU de 20% do serviço levou 6,489 s,
 acima do prazo antigo de 5 s. O prazo passa a 15 s somente para RPM. A
 cota do serviço e o orçamento de bytes do coletor continuam aplicados.
 
+Após novo timeout, a amostra do HUB 4 contou 42 consultas legadas e
+uma versionada em 235 s. O snapshot agora reutiliza uma consulta
+de pacotes para o resultado do inventário e para as assinaturas CVE.
+Em Linux arm64, `TestCollectReusesRPMPackagesForVulnerabilitySignaturesAndInventory`
+confirma uma única chamada ao RPM, o pacote no snapshot e a assinatura
+correspondente. A leitura versionada continua independente.
+
 No ensaio de compatibilidade com o Web, o mesmo binário Linux capturou
 PHP CLI, e o produtor Go emitiu uma página completa e uma página sem
 cobertura após tornar o arquivo de observação indisponível. As páginas
@@ -1578,6 +1585,15 @@ O mesmo ensaio confirma a descoberta do vínculo, a reivindicação com
 o identificador persistido após reinício e a recusa de uma reivindicação
 diferente para a mesma geração.
 
+O mesmo teste interrompe a segunda página com HTTP 403
+`inventory_disabled`, confirma que plano e reivindicação reconhecem
+a suspensão e reabre o checkpoint para reenviar os mesmos bytes após
+a retomada. Foi executado com race detector. Em Linux arm64, o teste
+do agendador confirmou que uma suspensão durante a entrega interrompe
+os vínculos restantes do plano e que o retorno reenvia a revisão
+pendente sem nova captura. O bootstrap também compilou para Windows
+amd64.
+
 ### Agendamento no bootstrap Linux
 
 Os quatro testes `TestSecurityInventoryScheduler*` passaram no laboratório
@@ -1601,6 +1617,11 @@ exercita os dois trechos HTTPS, o proxy Go e as rotas Yii2 reais em
 SQLite em memória. O fluxo lista o vínculo, reivindica a geração,
 armazena um baseline de 501 instalações em duas páginas fora de ordem,
 confirma retry idempotente e reduz a projeção para 500 por delta.
+Entre as páginas, a fixture desativa o inventário no banco SQLite.
+As três rotas de plano, reivindicação e entrega devolvem o
+`inventory_disabled` do Web pelo HUB. A primeira página fica staged,
+sem avançar a revisão. Após reativar, a página faltante completa o
+mesmo baseline, e repetir o envio preserva os dois sinais duráveis.
 O mesmo ensaio autoriza um vínculo containerd e repete uma página de
 cobertura indisponível. O Web confirma `coverage_only` nas duas entregas
 e conserva as 500 instalações RPM.
@@ -1635,9 +1656,21 @@ pares substitutos válidos.
 x64 autorizado. Com `AICEBERG_SECURITY_INVENTORY_NATIVE_FIXTURE=windows_registry`
 e aplicativos cadastrados em ambas as visões de HKLM, compara os
 identificadores da captura completa com as duas leituras independentes.
+Também exercita a recusa de acesso com prazo expirado e a recusa de
+enumerar uma visão real, não vazia, com orçamento de zero entradas.
 O log registra somente contagens, versão do Windows e duração.
 `./check.sh` passou no macOS e o executável de testes compilou para
 Windows amd64. A execução nativa permanece pendente.
+
+`TestNativeWindowsManagedInventoryRevocationPreservesPendingCapture`
+usa a mesma habilitação, lê o HKLM real e guarda a revisão em checkpoint
+Windows temporário. Simula a indisponibilidade da entrega, a retirada
+do grant e a renovação após recriar o agendador. A retirada precisa
+impedir claim, coleta e envio. Com a renovação, o agendador precisa
+reutilizar a revisão e o digest originais sem ler o HKLM novamente.
+O transporte do teste fica em memória e o log registra apenas duração
+e estado da coleta. Os dois executáveis foram compilados para Windows
+amd64. Os ensaios novos ainda precisam rodar sob a conta do serviço.
 
 ### Observação de executável PHP em Linux
 

@@ -99,6 +99,9 @@ func decodeInventoryReceipt(response *http.Response) (securityinventory.Receipt,
 	if err != nil || len(body) > limit || json.Unmarshal(body, &receipt) != nil {
 		return securityinventory.Receipt{}, securityinventory.ErrDeliveryProtocol
 	}
+	if response.StatusCode == http.StatusForbidden && receipt.Status == "inventory_disabled" && len(receipt.MissingPages) == 0 {
+		return securityinventory.Receipt{}, securityinventory.ErrInventoryDisabled
+	}
 	if !inventoryReceiptStatus(response.StatusCode, receipt.Status) ||
 		(receipt.Status != "page_stored" && len(receipt.MissingPages) != 0) {
 		return securityinventory.Receipt{}, securityinventory.ErrDeliveryProtocol
