@@ -164,6 +164,49 @@ func TestManagedInventorySchedulerStopsWithoutCurrentGrant(t *testing.T) {
 	}
 }
 
+func TestSecurityInventorySchedulerRetriesCaptureTimeoutOnceAcrossRestarts(t *testing.T) {
+	start := time.Date(2026, 12, 2, 20, 0, 0, 0, time.UTC)
+	fixture := newScheduledInventoryFixture(t, start)
+	fixture.binding.Source = "rpm"
+	for _, step := range []struct {
+		elapsed  time.Duration
+		timeout  bool
+		captures int
+	}{
+		{0, false, 1},
+		{time.Hour, true, 2},
+		{time.Hour + 4*time.Minute, true, 2},
+		{time.Hour + 5*time.Minute, true, 3},
+		{time.Hour + 10*time.Minute, true, 3},
+		{2*time.Hour + 5*time.Minute, false, 4},
+		{3*time.Hour + 5*time.Minute, true, 5},
+		{3*time.Hour + 10*time.Minute, false, 6},
+	} {
+		fixture.now = start.Add(step.elapsed)
+		scheduler := fixture.scheduler()
+		capture := scheduler.capture
+		scheduler.capture = func(ctx context.Context, source, instance string) (securityinventory.Capture, error) {
+			observation, err := capture(ctx, source, instance)
+			if step.timeout {
+				observation.Coverage, observation.Reason = "unavailable", "timed_out"
+			}
+			return observation, err
+		}
+		scheduler.tick(t.Context(), fixture.now)
+		if fixture.captures != step.captures || len(fixture.sent) != step.captures {
+			t.Fatalf("at %s: %d captures and %d sends, want %d", step.elapsed, fixture.captures, len(fixture.sent), step.captures)
+		}
+	}
+	for _, index := range []int{1, 2, 4} {
+		if fixture.sent[index].Reason != "timed_out" || fixture.sent[index].Coverage != "unavailable" {
+			t.Fatalf("revision %d lost its timeout status", index+1)
+		}
+	}
+	if last := fixture.sent[5]; last.Coverage != "complete" || last.Kind != "baseline" || last.Revision != 6 {
+		t.Fatal("recovery must send a new complete baseline after the coverage-only receipt")
+	}
+}
+
 func TestSecurityInventorySchedulerNativeDpkg(t *testing.T) {
 	if os.Getenv("AICEBERG_SECURITY_INVENTORY_NATIVE_FIXTURE") != "dpkg" {
 		t.Skip("requires disposable dpkg environment")

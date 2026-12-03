@@ -1586,6 +1586,9 @@ Recibo: docs/evidence/telemetry-delivery-20261125.md.
   persistente, obtenção do plano autorizado e retry da coleção pendente.
 - [x] Antecipar a coleta quando mudarem as bases locais dpkg ou RPM,
   com debounce e prioridade para a coleção pendente.
+- [x] Repetir a coleta após o primeiro timeout em cinco minutos, com
+  estado persistido e prioridade para a entrega pendente. Se houver
+  novo timeout, voltar à cadência normal até sair desse estado.
 - [x] Integrar o encaminhamento pelo HUB. Qualificar relay → HUB → Web em
   dois trechos HTTPS no laboratório, com as rotas Yii2 reais.
 - [ ] Validar o ciclo instalado e a capacidade no piloto autorizado.
@@ -1596,7 +1599,9 @@ Recibo: docs/evidence/telemetry-delivery-20261125.md.
 - [x] Usar ACL nativa e protegida no checkpoint Windows. Integrar
   autorização assinada e de prazo curto para HKLM por escopo, preservando
   opt-outs locais e recusando estado preexistente com ACL incompatível.
-- [ ] Qualificar a captura nativa Windows e o orçamento no piloto.
+- [x] Qualificar a primeira captura nativa Windows no piloto. O Agente
+  71 na `0.8.72-rc.12` teve 74 instalações aceitas com cobertura completa.
+- [ ] Qualificar o orçamento e a revogação no Windows instalado.
 - [x] Implementar a coleta de PHP portátil no Windows por caminhos
   locais autorizados. Validar a versão em DLLs oficiais x64 e x86 sem
   carregá-las e compilar o ciclo Windows.
@@ -1618,32 +1623,48 @@ Recibo: docs/evidence/telemetry-delivery-20261125.md.
   com tarefa em execução e manifesto de plataforma confirmado.
 - [x] Integrar a leitura dpkg de um contêiner Docker autorizado por ID
   completo e qualificar em daemon real de laboratório (173 instalações).
-- [ ] Qualificar a mesma superfície dpkg Docker em piloto instalado.
+- [x] Qualificar a mesma superfície dpkg Docker em piloto instalado.
+  O Agente 73 do Inspect na `0.8.72-rc.12` teve 207 instalações aceitas,
+  conferidas com `dpkg-query` e cobertura completa.
 - [x] Integrar a leitura dpkg de uma tarefa containerd autorizada.
   Qualificar o seletor e a leitura confinada em Linux, incluindo recusa
   de outra tarefa, troca de PID, links e arquivos especiais.
 - [x] Qualificar a coleta dpkg com uma tarefa em daemon containerd real.
   A mesma tarefa reportou 89 → 90 → 89 instalações após alteração e
   reversão controladas na base dpkg.
+- [x] Qualificar o escopo de cgroup do Docker com driver systemd no
+  containerd. O teste local no host produtivo do Agente 73 leu os 207
+  pacotes da tarefa autorizada sem mudar a base ou o processo.
+- [x] Oferecer leitura local do containerd para uma tarefa, com ecossistema
+  explícito e controle de UID. A prova temporária no Agente 73 retornou
+  os 207 pacotes e recusou outra tarefa e outro UID.
 - [ ] Qualificar o dpkg containerd no piloto instalado.
 - [x] Integrar o RPM SQLite em contêineres Docker e tarefas containerd
   autorizados. Conferir estabilidade da base e do WAL e consultar cópia
   privada pelo RPM do host. No laboratório, Docker reportou 107 pacotes
   conforme a consulta nativa e containerd preservou o SHA-256 da base.
+- [x] Respeitar a localização SQLite declarada nas macros RPM da imagem.
+  Em Docker e containerd Linux ARM64, uma imagem com base primária vazia
+  e base legada configurada retornou os 107 pacotes da consulta RPM nativa.
+  Caminhos fora da lista fixa e backends diferentes de SQLite são
+  recusados. A promoção dessa correção segue no aceite do piloto.
 - [ ] Qualificar o RPM SQLite de contêineres no piloto, incluindo a
   consulta instalada no containerd. Avaliar formatos RPM legados na frota.
 - [x] Entregar a superfície opcional de módulos dinâmicos PHP mapeados
   no Linux. Validar OPcache e sodium em CLI e FPM reais e a leitura dos
   quatro registros pelo Agente sem privilégios no snapshot separado.
-- [ ] Qualificar módulos dinâmicos e PHP em execução no piloto instalado,
-  Windows, portáteis e imagens containerd na frota. Declarar cobertura
-  ausente onde não há fonte.
+- [x] Qualificar módulos dinâmicos e PHP em execução no piloto Linux. A
+  geração 1, revisão 2 do Agente 70 teve 139 módulos aceitos em produção,
+  com cobertura completa.
+- [ ] Qualificar Windows, PHP portátil e imagens containerd no piloto
+  instalado. Declarar cobertura ausente onde não há fonte.
   No Inspect, a captura de módulos com a `0.8.72-rc.10` ficou parcial.
   O módulo `fileinfo` mapeado tinha 8.653.120 bytes, acima do limite de
   8 MiB por arquivo. A correção usa leitura em blocos e permite 16 MiB
-  por módulo dentro do teto agregado de 64 MiB. Falta publicar a correção
-  assinada e confirmar o aceite de `php_runtime/modules` no piloto.
+  por módulo dentro do teto agregado de 64 MiB. O auxiliar assinado da
+  `0.8.72-rc.11` foi instalado e a superfície `php_runtime/modules`
+  foi aceita no piloto.
   No Windows 71, duas entradas do Registro sem `DisplayVersion` tornaram
-  parcial o primeiro recibo. A correção preserva sua presença e omite a
-  versão ausente. Publicar o receptor compatível antes da candidata do Agente.
+  parcial o primeiro recibo. A correção publicada no receptor e no
+  Agente preservou as duas entradas sem versão na revisão completa.
 - [ ] Validar o fluxo completo em piloto assinado com orçamento de frota.

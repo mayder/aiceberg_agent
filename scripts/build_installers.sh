@@ -90,9 +90,12 @@ build_unix() {
   fi
   if [[ "$os" == "linux" ]]; then
     GOOS="$os" GOARCH="$arch" CGO_ENABLED=0 go build -ldflags "$LD_FLAGS" -o "$outdir/aiceberg-php-runtime-snapshot" "$ROOT/cmd/php-runtime-snapshot"
+    GOOS="$os" GOARCH="$arch" CGO_ENABLED=0 go build -ldflags "$LD_FLAGS" -o "$outdir/aiceberg-containerd-inventory" "$ROOT/cmd/containerd-inventory"
     cp "$ROOT/scripts/linux/install.sh" "$outdir/install.sh"
     cp "$ROOT/scripts/linux/aiceberg-php-runtime-snapshot.service" "$ROOT/scripts/linux/aiceberg-php-runtime-snapshot.timer" "$outdir/service/"
     cp "$ROOT/scripts/linux/aiceberg-browser-probe.service" "$outdir/service/"
+    cp "$ROOT/scripts/linux/aiceberg-docker-inventory-dpkg.py" "$ROOT/scripts/linux/aiceberg-docker-inventory-dpkg.service" "$outdir/service/"
+    cp "$ROOT/scripts/linux/aiceberg-containerd-inventory.service" "$outdir/service/"
     cp "$ROOT/scripts/linux/aiceberg-agent-update-launcher.sh" "$outdir/service/aiceberg-agent-update-launcher.sh"
     cp "$ROOT/scripts/linux/aiceberg-agent-apply-update.sh" "$outdir/service/aiceberg-agent-apply-update.sh"
     chmod +x "$outdir/install.sh"

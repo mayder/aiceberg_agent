@@ -1,0 +1,27 @@
+[Unit]
+Description=Read package metadata for one authorized Docker container
+After=docker.service
+
+[Service]
+Type=simple
+User=root
+Group=aiceberg_agent
+EnvironmentFile=/etc/aiceberg/docker-inventory-dpkg.env
+RuntimeDirectory=aiceberg-docker-inventory-dpkg
+RuntimeDirectoryMode=0750
+ExecStart=/usr/bin/python3 -I -B /usr/local/libexec/aiceberg-docker-inventory-dpkg.py /run/aiceberg-docker-inventory-dpkg/proxy.sock /run/docker.sock ${AICEBERG_DOCKER_INVENTORY_CONTAINER_ID} aiceberg_agent
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+CapabilityBoundingSet=
+MemoryMax=48M
+TasksMax=8
+Restart=on-failure
+RestartSec=2s

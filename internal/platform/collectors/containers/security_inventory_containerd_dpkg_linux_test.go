@@ -81,12 +81,24 @@ func TestContainerdDPKGTaskCgroupRequiresExactLeaf(t *testing.T) {
 		"4:memory:/workloads/other\n2:cpu:/target":       true,
 		"0::/workloads/target-other":                     false,
 		"0::/workloads/target/other":                     false,
+		"0::/system.slice/docker-target.scope":           false,
 		"0::/system.slice/containerd.service":            false,
 		"0::/":                                           false,
 	} {
 		if got := containerdTaskCgroup(cgroup, "target"); got != want {
 			t.Errorf("containerdTaskCgroup(%q) = %t, want %t", cgroup, got, want)
 		}
+	}
+}
+
+func TestContainerdTaskCgroupAcceptsOnlyFullDockerSystemdScope(t *testing.T) {
+	id := strings.Repeat("a", 64)
+	scope := "0::/system.slice/docker-" + id + ".scope"
+	if !containerdTaskCgroup(scope, id) {
+		t.Fatal("the Docker systemd cgroup must match the full container ID")
+	}
+	if containerdTaskCgroup(scope, strings.Repeat("b", 64)) || containerdTaskCgroup(scope+"/child", id) {
+		t.Fatal("a different container or a parent cgroup must not match")
 	}
 }
 

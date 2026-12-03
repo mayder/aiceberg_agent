@@ -37,10 +37,8 @@ func platformSecurityInventoryCapture(ctx context.Context, cfg config.Config, so
 	switch {
 	case source == "container_inventory" && instance == "docker":
 		return packageinventory.CaptureLinuxDocker(ctx, cfg.ContainerDockerSocket)
-	case source == "container_inventory" && containers.IsContainerdDPKGInstance(instance):
-		return packageinventory.CaptureLinuxContainerdDPKG(ctx, cfg, instance)
-	case source == "container_inventory" && containers.IsContainerdRPMInstance(instance):
-		return packageinventory.CaptureLinuxContainerdRPM(ctx, cfg, instance)
+	case source == "container_inventory" && (containers.IsContainerdDPKGInstance(instance) || containers.IsContainerdRPMInstance(instance)):
+		return packageinventory.CaptureContainerdPackages(ctx, cfg, instance)
 	case source == "container_inventory":
 		if _, ok := containers.DockerDPKGContainerID(instance); ok {
 			return packageinventory.CaptureLinuxDockerDPKG(ctx, cfg.ContainerDockerSocket, instance)

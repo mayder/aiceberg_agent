@@ -389,9 +389,10 @@ printf '%s\0%s' "$inventory_namespace" "$inventory_task" |
 ```
 
 Autorize a superfície individual no backend. O Agente exige tarefa
-`RUNNING`, folha de cgroup igual ao ID da tarefa ou
-`cri-containerd-<task_id>.scope` e acesso de leitura já concedido pelo
-host. A leitura de `/var/lib/dpkg/status` exige suporte a `openat2` e
+`RUNNING`, acesso de leitura já concedido pelo host e folha de cgroup
+igual ao ID da tarefa ou ao escopo `cri-containerd-<task_id>.scope`.
+Para tarefas Docker com driver systemd, também aceita
+`docker-<id_completo>.scope`. A leitura de `/var/lib/dpkg/status` exige suporte a `openat2` e
 recusa links e montagens intermediárias. Quando qualquer verificação
 falhar, confira o motivo de cobertura no censo. O inventário de imagens
 continua com sua autorização própria.
@@ -411,6 +412,39 @@ confere a base e o WAL, consulta uma cópia temporária privada e remove a
 cópia após a consulta. Uma base em mudança, em montagem recusada ou em
 formato legado permanece sem cobertura completa. Confira o motivo no
 censo antes de expandir o piloto.
+
+Se a conta do Agente não puder consultar o containerd, use o serviço
+local opcional `aiceberg-containerd-inventory.service`. Instale a unidade
+do pacote em `/etc/systemd/system/` e o binário Linux assinado em
+`/usr/local/libexec/aiceberg-containerd-inventory`. Crie o arquivo
+`/etc/aiceberg/containerd-inventory.env` com modo `0640`, sob root,
+e defina `AICEBERG_CONTAINERD_INVENTORY_NAMESPACE`,
+`AICEBERG_CONTAINERD_INVENTORY_TASK` e
+`AICEBERG_CONTAINERD_INVENTORY_ECOSYSTEM` (`dpkg` ou `rpm`) para a tarefa
+individual a autorizar. O serviço usa `/usr/bin/ctr` e o socket padrão
+`/run/containerd/containerd.sock`.
+
+Valide a unidade e inicie o serviço. No Agente, mantenha os opt-ins de
+inventário geral, pacotes e contêineres e defina
+`AICEBERG_AGENT_CONTAINERD_INVENTORY_SOCKET_ENABLED=true`. Autorize no
+Web a instância derivada do mesmo namespace, tarefa e ecossistema.
+O soquete local aceita só a conta `aiceberg_agent` e só essa instância.
+O Agente confere se o outro processo é root. No smoke, confirme que
+o Agente recebe a tarefa, que uma segunda identidade é recusada e que
+a conta continua sem permissão no socket administrativo.
+
+Para pausar, desligue o opt-in de contêineres do canário, reinicie
+somente o Agente e pare a unidade opcional. Preserve o vínculo, a última
+projeção e o checkpoint para retomar sob o mesmo escopo.
+
+### Recuperação da coleta de inventário após timeout
+
+A primeira observação `timed_out` mantém a última projeção aceita e
+programa uma nova coleta em cinco minutos. Um segundo timeout consecutivo
+volta à cadência normal de uma hora. O checkpoint preserva essa decisão
+através de reinícios. Se houver entrega pendente, o Agente reenvia a
+coleção original antes de iniciar outra leitura. A primeira coleta
+completa após uma revisão de cobertura envia um baseline completo.
 
 ### Coleta de PHP em execução no Linux
 
@@ -454,6 +488,38 @@ com os mesmos controles de acesso e frescor. Confirme a captura no
 censo e confira nome, SAPI e SHA-256 de um módulo esperado, sem copiar
 os mapas do processo. No rollback, retire o opt-in com o checkpoint
 preservado. O snapshot principal mantém seu nome e seu conteúdo.
+
+### Soquete restrito para inventário dpkg de um contêiner Docker
+
+Em Linux com a unidade rodando como `aiceberg_agent`, use os arquivos
+opcionais `aiceberg-docker-inventory-dpkg.py` e
+`aiceberg-docker-inventory-dpkg.service` da pasta `service` do pacote.
+Instale o primeiro como `root:root` em
+`/usr/local/libexec/aiceberg-docker-inventory-dpkg.py` e o segundo em
+`/etc/systemd/system/`, ambos com modo `0644`. Crie
+`/etc/aiceberg/docker-inventory-dpkg.env` como root, com modo `0640`,
+e defina `AICEBERG_DOCKER_INVENTORY_CONTAINER_ID` com o ID completo do
+único contêiner autorizado. Confira o ID com `docker inspect`.
+
+Adicione `Wants` e `After` para `aiceberg-docker-inventory-dpkg.service`
+em um drop-in da unidade do Agente. Habilite os opt-ins de inventário
+geral, pacotes e contêiner e configure
+`CONTAINER_DOCKER_SOCKET=/run/aiceberg-docker-inventory-dpkg/proxy.sock`.
+Valide a unidade antes do restart do Agente. Autorize no Web apenas a
+superfície `container_inventory/docker-dpkg.<id>` correspondente. O
+sufixo é o ID Docker completo, decodificado de hexadecimal e codificado
+em Base64 URL sem padding.
+
+O soquete verifica o UID do Agente, encaminha somente as duas leituras
+necessárias e devolve os campos mínimos da listagem. No smoke, confirme
+que a leitura do status dpkg e a listagem com filtro exato funcionam,
+que outra rota ou ID recebe erro e que a revisão aceita coincide com
+`dpkg-query`. Não acrescente a conta do Agente ao grupo Docker para este
+piloto. A recriação do contêiner exige novo vínculo com o novo ID.
+
+Para pausar, retire o drop-in e os opt-ins desse canário e reinicie
+somente o Agente. Pare a unidade opcional e preserve a projeção e o
+checkpoint. O instalador padrão deixa a unidade opcional desativada.
 
 ### Qualificação do inventário do Registro Windows
 

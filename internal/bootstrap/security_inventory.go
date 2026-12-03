@@ -247,7 +247,11 @@ func inventoryNextScan(timing securityinventorystate.Timing, now time.Time) time
 	if timing.Pending || timing.LastObserved.IsZero() || timing.LastObserved.After(now.Add(5*time.Minute)) {
 		return now
 	}
-	due := timing.LastObserved.Add(securityInventoryScan)
+	interval := securityInventoryScan
+	if timing.RetryCaptureTimeout {
+		interval = securityInventoryRetry
+	}
+	due := timing.LastObserved.Add(interval)
 	refresh := timing.LastAccepted.Add(securityInventoryRefresh)
 	if refresh.After(timing.LastObserved) && refresh.Before(due) {
 		return refresh

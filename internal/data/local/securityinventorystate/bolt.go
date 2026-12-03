@@ -132,15 +132,17 @@ func (s *Store) Stage(ctx context.Context, capture securityinventory.Capture, re
 			return false, err
 		}
 		previous := state.LastObserved
+		previousTimeouts := state.ConsecutiveCaptureTimeouts
 		staged, err := state.Stage(capture, hex.EncodeToString(nonce[:]), refresh)
-		return staged || !state.LastObserved.Equal(previous), err
+		return staged || !state.LastObserved.Equal(previous) || state.ConsecutiveCaptureTimeouts != previousTimeouts, err
 	})
 }
 
 type Timing struct {
-	LastObserved time.Time
-	LastAccepted time.Time
-	Pending      bool
+	LastObserved        time.Time
+	LastAccepted        time.Time
+	Pending             bool
+	RetryCaptureTimeout bool
 }
 
 func (s *Store) Timing(ctx context.Context) (Timing, error) {
@@ -158,6 +160,7 @@ func (s *Store) Timing(ctx context.Context) (Timing, error) {
 		}
 		timing.LastObserved = state.LastObserved
 		timing.Pending = len(state.Pending) != 0
+		timing.RetryCaptureTimeout = state.ConsecutiveCaptureTimeouts == 1
 		if state.Accepted != nil {
 			timing.LastAccepted = state.Accepted.CapturedAt
 		}

@@ -246,6 +246,9 @@ func containerdTaskCgroup(record, id string) bool {
 		if segment == id || segment == "cri-containerd-"+id+".scope" {
 			return true
 		}
+		if segment == "docker-"+id+".scope" && inventoryDockerID.MatchString(id) {
+			return true
+		}
 	}
 	return false
 }

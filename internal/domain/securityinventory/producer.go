@@ -32,12 +32,13 @@ type AcceptedView struct {
 // ProducerState is the single durable checkpoint for one binding. Pending pages
 // are retained as a unit until the server confirms the collection.
 type ProducerState struct {
-	Binding      Binding
-	LastIssued   int64
-	LastObserved time.Time
-	Accepted     *AcceptedView
-	Pending      []Page
-	Reconcile    bool
+	Binding                    Binding
+	LastIssued                 int64
+	LastObserved               time.Time
+	ConsecutiveCaptureTimeouts uint8 `json:",omitempty"`
+	Accepted                   *AcceptedView
+	Pending                    []Page
+	Reconcile                  bool
 }
 
 func (b Binding) Valid() bool {
@@ -75,7 +76,7 @@ func (s *ProducerState) Stage(capture Capture, collectionID string, refresh bool
 			return false, err
 		}
 		if len(delta) == 0 && !refresh {
-			s.LastObserved = capturedAt
+			s.recordObservation(capturedAt, "")
 			return false, nil
 		}
 		if len(delta) <= MaxPageItems*MaxPages {
@@ -86,8 +87,21 @@ func (s *ProducerState) Stage(capture Capture, collectionID string, refresh bool
 	if err != nil {
 		return false, err
 	}
-	s.LastIssued, s.Pending, s.LastObserved = header.Revision, pages, capturedAt
+	s.LastIssued, s.Pending = header.Revision, pages
+	s.recordObservation(capturedAt, pages[0].Reason)
 	return true, nil
+}
+
+func (s *ProducerState) recordObservation(at time.Time, reason string) {
+	s.LastObserved = at
+	if reason != "timed_out" {
+		s.ConsecutiveCaptureTimeouts = 0
+		return
+	}
+	// Only distinguish the first timeout from subsequent timeouts in an outage.
+	if s.ConsecutiveCaptureTimeouts < 2 {
+		s.ConsecutiveCaptureTimeouts++
+	}
 }
 
 func capturePages(header Header, items, baseline []Item) ([]Page, error) {
@@ -154,7 +168,7 @@ func (s *ProducerState) Resolve(receipt Header, status string) error {
 			s.Accepted = view
 		}
 	case "baseline_required", "outside_capture_window":
-		s.LastObserved = time.Time{}
+		s.recordObservation(time.Time{}, "")
 	case "superseded", "inventory_revision_conflict", "inventory_page_conflict", "inventory_generation_not_authorized", "inventory_claim_required":
 		s.Reconcile = true
 		return nil

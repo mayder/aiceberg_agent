@@ -1,0 +1,31 @@
+[Unit]
+Description=Read package inventory from one authorized containerd task
+After=containerd.service docker.service
+
+[Service]
+Type=simple
+User=root
+Group=aiceberg_agent
+EnvironmentFile=/etc/aiceberg/containerd-inventory.env
+Environment=AICEBERG_AGENT_ENABLE_PACKAGE_INVENTORY=true
+Environment=AICEBERG_AGENT_CONTAINER_SECURITY_INVENTORY_ENABLED=true
+ExecStart=/usr/local/libexec/aiceberg-containerd-inventory
+RuntimeDirectory=aiceberg-containerd-inventory
+RuntimeDirectoryMode=0750
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_SYS_PTRACE CAP_DAC_READ_SEARCH
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+MemoryMax=192M
+TasksMax=32
+Restart=on-failure
+RestartSec=5s
