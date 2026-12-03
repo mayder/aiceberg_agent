@@ -1560,6 +1560,15 @@ Em Linux arm64, `TestCollectReusesRPMPackagesForVulnerabilitySignaturesAndInvent
 confirma uma única chamada ao RPM, o pacote no snapshot e a assinatura
 correspondente. A leitura versionada continua independente.
 
+Na `rc.14` instalada, as duas tentativas do RPM versionado atingiram
+15 s, com limitação de CPU em pelo menos 144 de 150 períodos. A nova
+tentativa ocorreu cinco minutos após a primeira e preservou a revisão
+aceita. Em uma unidade temporária com cota de 20% e outro processo
+concorrente, a consulta nativa leu 1.038 linhas em 12 s e conferiu
+1.035 pacotes, excluídas as chaves GPG. A verificação da base antes e
+depois não encontrou alterações. A `rc.15` aplica 30 s à leitura do
+host, respeita o prazo externo do ciclo e mantém 15 s nos contêineres.
+
 No ensaio de compatibilidade com o Web, o mesmo binário Linux capturou
 PHP CLI, e o produtor Go emitiu uma página completa e uma página sem
 cobertura após tornar o arquivo de observação indisponível. As páginas
