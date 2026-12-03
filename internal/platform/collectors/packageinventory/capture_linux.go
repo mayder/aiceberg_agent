@@ -24,7 +24,7 @@ const (
 	rpmSystemDir   = "/usr/lib/sysimage/rpm"
 	rpmQueryFormat = `%{NAME}\t%{EPOCHNUM}\t%{VERSION}\t%{RELEASE}\t%{ARCH}\t%{VENDOR}\n`
 	timeBudget     = 5 * time.Second
-	hostRPMBudget  = 30 * time.Second
+	hostRPMBudget  = 60 * time.Second
 	rpmTimeBudget  = 15 * time.Second
 	byteBudget     = 4 * 1024 * 1024
 )
@@ -48,7 +48,7 @@ func CaptureLinux(ctx context.Context, source string, enabled bool) (securityinv
 	}
 	budget := timeBudget
 	if source == "rpm" {
-		// The HUB service CPU quota can stretch the native host RPM scan.
+		// A cold host RPM database can spend much of the scan waiting on storage.
 		budget = hostRPMBudget
 	}
 	queryCtx, cancel := context.WithTimeout(ctx, budget)

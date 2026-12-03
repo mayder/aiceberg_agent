@@ -446,6 +446,13 @@ através de reinícios. Se houver entrega pendente, o Agente reenvia a
 coleção original antes de iniciar outra leitura. A primeira coleta
 completa após uma revisão de cobertura envia um baseline completo.
 
+O candidato seguinte à `rc.15` usa até 60 s para o RPM versionado
+do host, dentro do ciclo de dois minutos. O log `security inventory
+RPM read finished` registra duração, cobertura e motivo por ativo.
+No canário do candidato, compare a duração das primeiras leituras
+e retentativas. Confirme cobertura completa e a continuidade de
+métricas e entrega ao SOC. O prazo do RPM de contêiner é de 15 s.
+
 ### Coleta de PHP em execução no Linux
 
 Quando a conta do Agente não puder ler os executáveis ativos em `/proc`,

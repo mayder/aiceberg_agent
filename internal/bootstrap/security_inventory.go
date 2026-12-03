@@ -214,7 +214,7 @@ func (s *securityInventoryScheduler) process(ctx context.Context, row remote.Sec
 	}
 	refresh := timing.LastAccepted.IsZero() || !now.Before(timing.LastAccepted.Add(securityInventoryRefresh))
 	err = securityinventory.RunCycle(ctx, store, client, refresh, func(captureCtx context.Context) (securityinventory.Capture, error) {
-		return s.capture(captureCtx, row.Source, row.Instance)
+		return s.captureBinding(captureCtx, row.Binding)
 	})
 	if errors.Is(err, securityinventory.ErrBaselineRequired) || errors.Is(err, securityinventory.ErrCaptureWindow) {
 		return inventorySchedule{due: now}, err
@@ -227,6 +227,16 @@ func (s *securityInventoryScheduler) process(ctx context.Context, row remote.Sec
 		return retry, err
 	}
 	return inventoryScheduleFor(timing, now), nil
+}
+
+func (s *securityInventoryScheduler) captureBinding(ctx context.Context, binding securityinventory.Binding) (securityinventory.Capture, error) {
+	start := time.Now()
+	capture, err := s.capture(ctx, binding.Source, binding.Instance)
+	if err == nil && s.log != nil && binding.Source == "rpm" && binding.Instance == "host" {
+		s.log.Info(logger.KV("security inventory RPM read finished", "asset_id", binding.Scope.AssetID,
+			"duration_ms", time.Since(start).Milliseconds(), "coverage", capture.Coverage, "reason", capture.Reason))
+	}
+	return capture, err
 }
 
 func (s *securityInventoryScheduler) bindingChangedAt(binding securityinventory.Binding, changes map[string]time.Time) time.Time {

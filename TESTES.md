@@ -1569,6 +1569,23 @@ concorrente, a consulta nativa leu 1.038 linhas em 12 s e conferiu
 depois não encontrou alterações. A `rc.15` aplica 30 s à leitura do
 host, respeita o prazo externo do ciclo e mantém 15 s nos contêineres.
 
+O próximo candidato dá até 60 s à consulta RPM do host após a
+espera de armazenamento observada no HUB 4. No teste Linux arm64
+com RPM nativo e atraso controlado de 35 s, a captura completou em
+35,07 s, com 107 pacotes e uma página de 26.012 bytes. Em outro
+ensaio, o prazo externo de 1 s cancelou a consulta já iniciada e
+descartou a captura. Os testes
+do agendador passaram para retentativa, política, checkpoint e
+refresh. O `go vet` passou para o coletor e o bootstrap em Linux
+arm64. O aceite do candidato no HUB instalado ainda está pendente.
+
+O candidato também passou em Oracle Linux arm64 usando Berkeley DB.
+No Oracle Linux 7 (RPM 4.11.3), capturou 106 pacotes em 101,55 ms.
+No Oracle Linux 8 (RPM 4.14.3), capturou 102 em 21,84 ms. Nos dois,
+a contagem coincidiu com a consulta nativa após excluir as chaves GPG,
+a captura coube em uma página e o SHA-256 de `/var/lib/rpm/Packages`
+permaneceu igual. O aceite em um host legado da frota continua pendente.
+
 No ensaio de compatibilidade com o Web, o mesmo binário Linux capturou
 PHP CLI, e o produtor Go emitiu uma página completa e uma página sem
 cobertura após tornar o arquivo de observação indisponível. As páginas

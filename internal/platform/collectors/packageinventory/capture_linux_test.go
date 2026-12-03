@@ -79,6 +79,22 @@ func TestLinuxNativePackageCapture(t *testing.T) {
 		source, len(capture.Items), duration, after.TotalAlloc-before.TotalAlloc, len(pages), wire)
 }
 
+func TestLinuxNativeRPMCaptureRespectsParentDeadline(t *testing.T) {
+	if os.Getenv("AICEBERG_SECURITY_INVENTORY_SLOW_RPM_FIXTURE") != "1" {
+		t.Skip("requires a disposable Linux RPM environment with a delayed native query")
+	}
+	t.Setenv("AICEBERG_AGENT_ENABLE_PACKAGE_INVENTORY", "true")
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	capture, err := CaptureLinux(ctx, "rpm", true)
+	if _, err := os.Stat("/tmp/rpm-query-started"); err != nil {
+		t.Fatalf("native RPM query did not start before the deadline: %v", err)
+	}
+	if err != context.DeadlineExceeded || !capture.CapturedAt.IsZero() || len(capture.Items) != 0 {
+		t.Fatalf("expired outer deadline must discard RPM coverage: %+v %v", capture, err)
+	}
+}
+
 func TestLinuxDockerCaptureRequiresLocalOptIns(t *testing.T) {
 	for _, switches := range [][2]string{{"true", "false"}, {"false", "true"}, {"true", "true"}} {
 		t.Setenv("AICEBERG_AGENT_ENABLE_PACKAGE_INVENTORY", switches[0])
