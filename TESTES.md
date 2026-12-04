@@ -1747,3 +1747,26 @@ A coleta dpkg também confere a identidade do pacote-fonte. O teste
 controlado preserva a versão nativa de recompilação binária sem
 associá-la ao EVR da fonte. O ensaio Debian nativo valida a associação
 de libc6 a glibc quando dpkg prova igualdade textual da versão.
+`TestConfiguredInventoryTasksRejectAmbiguousOrInvalidScopes` e
+`TestContainerdInventorySocketExchangesOnlyAuthorizedCaptures` passaram
+em Linux arm64. Os testes conferem a configuração local de tarefas dpkg e
+RPM no mesmo socket, a recusa de outra tarefa ou ecossistema e a rejeição
+de configuração ambígua. O pacote de cada tarefa chega apenas pela rota
+exata autorizada. `TestContainerdInventorySocketSerializesAcrossTasks`
+confirmou em 20 repetições que a captura RPM concorrente recebe HTTP 429
+durante a captura dpkg e funciona após a liberação do auxiliar.
+
+No ensaio nativo Linux arm64 com containerd 2.4.2 e `ctr` 2.2.1,
+o mesmo auxiliar leu duas tarefas ativas do namespace `moby`. Foram
+173 pacotes dpkg e 107 pacotes RPM SQLite, com cobertura completa
+e igualdade de nome, versão e arquitetura com as consultas nativas.
+A rota com ecossistema trocado, a requisição com parâmetro extra
+e a consulta de outro UID no mesmo grupo foram recusadas. O ensaio
+reutilizou o Docker Desktop e removeu os contêineres e o volume
+de socket ao concluir.
+
+`GOFLAGS=-p=1 ./check.sh` passou no checkout do Agente. O teste do
+proxy Docker verificou HTTP 403 para uma requisição que declara corpo,
+sem depender do momento em que o soquete é fechado. Para os arquivos
+específicos do auxiliar containerd, `go vet` também passou com alvo
+Linux arm64.

@@ -1,11 +1,15 @@
 package main
 
 import (
+	"encoding/json"
+	"errors"
+	"io"
 	"log"
 	"net/http"
 	"os"
 	"os/user"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/you/aiceberg_agent/internal/common/config"
@@ -29,8 +33,7 @@ func main() {
 		ContainerContainerdSocket:    "/run/containerd/containerd.sock",
 		ContainerCtrPath:             "/usr/bin/ctr",
 	}
-	handler, err := packageinventory.ContainerdInventoryHandler(cfg, os.Getenv("AICEBERG_CONTAINERD_INVENTORY_TASK"),
-		os.Getenv("AICEBERG_CONTAINERD_INVENTORY_ECOSYSTEM"))
+	handler, err := configuredInventoryHandler(cfg)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -44,4 +47,23 @@ func main() {
 		WriteTimeout: 20 * time.Second, MaxHeaderBytes: 8 << 10,
 	}
 	log.Fatal(server.Serve(listener))
+}
+
+func configuredInventoryHandler(cfg config.Config) (http.Handler, error) {
+	task := os.Getenv("AICEBERG_CONTAINERD_INVENTORY_TASK")
+	ecosystem := os.Getenv("AICEBERG_CONTAINERD_INVENTORY_ECOSYSTEM")
+	raw, configured := os.LookupEnv("AICEBERG_CONTAINERD_INVENTORY_TASKS")
+	if !configured {
+		return packageinventory.ContainerdInventoryHandler(cfg, task, ecosystem)
+	}
+	if task != "" || ecosystem != "" {
+		return nil, errors.New("use either the containerd inventory task list or the single-task configuration")
+	}
+	d := json.NewDecoder(strings.NewReader(raw))
+	d.DisallowUnknownFields()
+	var tasks []packageinventory.ContainerdInventoryTask
+	if d.Decode(&tasks) != nil || d.Decode(new(any)) != io.EOF {
+		return nil, errors.New("invalid containerd inventory task list")
+	}
+	return packageinventory.ContainerdInventoryHandlerForTasks(cfg, tasks)
 }

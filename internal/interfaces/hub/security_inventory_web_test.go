@@ -26,7 +26,7 @@ func TestSecurityInventoryHubToWebRoundTrip(t *testing.T) {
 	if root == "" || os.Getenv("RUN_SECURITY_INVENTORY_HUB_WEB") != "true" {
 		t.Skip("set AICEBERG_WEB_ROOT and RUN_SECURITY_INVENTORY_HUB_WEB=true")
 	}
-	upstream, state := newInventoryWebBridge(t, root)
+	upstream, state, setPolicy := newInventoryWebBridge(t, root)
 	defer upstream.Close()
 	presence := func() int { return state().Presence }
 	cfg := config.Config{APIBaseURL: upstream.URL, AgentMode: "hub", Agent: config.AgentCfg{Token: "fixture-hub"}}
@@ -62,10 +62,19 @@ func TestSecurityInventoryHubToWebRoundTrip(t *testing.T) {
 	if result["status"] != "page_stored" || presence() != 0 || state().StoredBodies != 1 {
 		t.Fatal("Web projected before receipt of all pages")
 	}
-	for range 2 {
+	verifyInventoryBridgePause(t, send, state, setPolicy, pages[0], claim)
+	var accepted inventoryWebBridgeSurface
+	for attempt := range 2 {
 		result = send(http.MethodPost, "", pages[0], http.StatusOK)
-		if result["status"] != "apply" || presence() != securityinventory.MaxPageItems+1 {
+		current := state().surface(header.Surface)
+		if result["status"] != "apply" || presence() != securityinventory.MaxPageItems+1 ||
+			current.AcceptedRevision != 1 || current.PendingSince == nil || current.SOCPendingSince == nil {
 			t.Fatal("baseline or its retry did not preserve exactly one projected inventory")
+		}
+		if attempt == 0 {
+			accepted = current
+		} else if *current.PendingSince != *accepted.PendingSince || *current.SOCPendingSince != *accepted.SOCPendingSince {
+			t.Fatal("the retry must preserve both durable signals")
 		}
 	}
 	header.Kind, header.Revision, header.BaseRevision, header.CollectionID = "delta", 2, 1, "inventory-local-delta"
@@ -92,6 +101,32 @@ func TestSecurityInventoryHubToWebRoundTrip(t *testing.T) {
 	if state().StoredBodies != 0 {
 		t.Fatal("accepted inventory left raw pages in staging")
 	}
+}
+
+func verifyInventoryBridgePause(t *testing.T, send func(string, string, any, int) map[string]any,
+	state func() inventoryWebBridgeState, setPolicy func(bool), page securityinventory.Page, claim string) {
+	t.Helper()
+	setPolicy(false)
+	for _, call := range []struct {
+		method string
+		path   string
+		body   any
+	}{
+		{http.MethodGet, "/bindings", nil},
+		{http.MethodPost, "/claim", map[string]any{
+			"scope": page.Scope, "generation": page.Generation, "source": page.Surface.Source,
+			"instance": page.Surface.Instance, "claim_id": claim,
+		}},
+		{http.MethodPost, "", page},
+	} {
+		if result := send(call.method, call.path, call.body, http.StatusForbidden); result["status"] != "inventory_disabled" {
+			t.Fatalf("HUB did not preserve the Web policy refusal for %s", call.path)
+		}
+	}
+	if paused := state(); paused.Presence != 0 || paused.StoredBodies != 1 || paused.surface(page.Surface).AcceptedRevision != 0 {
+		t.Fatal("paused policy must preserve the staged page without accepting the revision")
+	}
+	setPolicy(true)
 }
 
 func inventoryBridgePackageCaptures(t *testing.T) []securityinventory.Capture {
@@ -340,7 +375,7 @@ func (s inventoryWebBridgeState) surface(surface securityinventory.Surface) inve
 	return inventoryWebBridgeSurface{}
 }
 
-func newInventoryWebBridge(t *testing.T, root string) (*httptest.Server, func() inventoryWebBridgeState) {
+func newInventoryWebBridge(t *testing.T, root string) (*httptest.Server, func() inventoryWebBridgeState, func(bool)) {
 	t.Helper()
 	proc := exec.Command("php", filepath.Join(root, "common/tests/_support/security-inventory-relay-bridge.php"))
 	in, err := proc.StdinPipe()
@@ -366,39 +401,53 @@ func newInventoryWebBridge(t *testing.T, root string) (*httptest.Server, func() 
 	scanner.Buffer(make([]byte, 4096), 128*1024)
 	var mutex sync.Mutex
 	var lastState inventoryWebBridgeState
-	return httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			body, err := io.ReadAll(r.Body)
-			if err != nil {
-				w.WriteHeader(http.StatusBadRequest)
-				return
+	exchange := func(input map[string]any) (inventoryWebBridgeReply, bool) {
+		var reply inventoryWebBridgeReply
+		err := json.NewEncoder(in).Encode(input)
+		ok := err == nil && scanner.Scan() && json.Unmarshal(scanner.Bytes(), &reply) == nil && reply.Status >= 100
+		return reply, ok
+	}
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		headers := make(map[string]string)
+		for _, name := range []string{"Authorization", "X-Agent-Identity", "Content-Type", inventoryrelay.ClaimHeader,
+			inventoryrelay.ProofHeader, inventoryrelay.TimeHeader} {
+			if value := r.Header.Get(name); value != "" {
+				headers[name] = value
 			}
-			headers := make(map[string]string)
-			for _, name := range []string{"Authorization", "X-Agent-Identity", "Content-Type", inventoryrelay.ClaimHeader,
-				inventoryrelay.ProofHeader, inventoryrelay.TimeHeader} {
-				if value := r.Header.Get(name); value != "" {
-					headers[name] = value
-				}
-			}
-			mutex.Lock()
-			defer mutex.Unlock()
-			err = json.NewEncoder(in).Encode(map[string]any{"method": r.Method, "path": r.URL.Path, "query": r.URL.RawQuery,
-				"headers": headers, "body": string(body)})
-			var reply struct {
-				Status int             `json:"status"`
-				Body   json.RawMessage `json:"body"`
-				inventoryWebBridgeState
-			}
-			if err != nil || !scanner.Scan() || json.Unmarshal(scanner.Bytes(), &reply) != nil || reply.Status < 100 {
-				t.Error("Web inventory bridge did not return a response")
-				w.WriteHeader(http.StatusBadGateway)
-				return
-			}
-			lastState = reply.inventoryWebBridgeState
-			w.WriteHeader(reply.Status)
-			_, _ = w.Write(reply.Body)
-		})), func() inventoryWebBridgeState {
+		}
+		mutex.Lock()
+		defer mutex.Unlock()
+		reply, ok := exchange(map[string]any{"method": r.Method, "path": r.URL.Path, "query": r.URL.RawQuery,
+			"headers": headers, "body": string(body)})
+		if !ok {
+			t.Error("Web inventory bridge did not return a response")
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		lastState = reply.inventoryWebBridgeState
+		w.WriteHeader(reply.Status)
+		_, _ = w.Write(reply.Body)
+	}))
+	return server, func() inventoryWebBridgeState {
 			mutex.Lock()
 			defer mutex.Unlock()
 			return lastState
+		}, func(enabled bool) {
+			mutex.Lock()
+			defer mutex.Unlock()
+			if reply, ok := exchange(map[string]any{"fixture_inventory_enabled": enabled}); !ok || reply.Status != http.StatusNoContent {
+				t.Fatal("Web bridge failed to change the policy in its isolated database")
+			}
 		}
+}
+
+type inventoryWebBridgeReply struct {
+	Status int             `json:"status"`
+	Body   json.RawMessage `json:"body"`
+	inventoryWebBridgeState
 }

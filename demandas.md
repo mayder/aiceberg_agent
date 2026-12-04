@@ -1605,12 +1605,17 @@ Recibo: docs/evidence/telemetry-delivery-20261125.md.
   opt-outs locais e recusando estado preexistente com ACL incompatível.
 - [x] Qualificar a primeira captura nativa Windows no piloto. O Agente
   71 na `0.8.72-rc.12` teve 74 instalações aceitas com cobertura completa.
-- [ ] Qualificar o orçamento e a revogação no Windows instalado.
+- [x] Qualificar o orçamento do Registro sob LocalSystem no Windows 71
+  com as duas visões, limite esgotado e prazo vencido.
+- [x] Confirmar emissão e revogação da permissão gerenciada no receptor
+  real para o vínculo do Windows 71. O ensaio nativo preservou e retomou
+  a mesma revisão com permissão de teste.
 - [x] Implementar a coleta de PHP portátil no Windows por caminhos
   locais autorizados. Validar a versão em DLLs oficiais x64 e x86 sem
   carregá-las e compilar o ciclo Windows.
-- [ ] Qualificar a leitura e o orçamento do PHP portátil no Windows
-  instalado, com a conta do Agente.
+- [x] Qualificar a leitura de PHP portátil no Windows com a conta do
+  Agente. No 71, a captura sob LocalSystem passou em 0,10 s com a DLL
+  oficial de teste. O Inspect não usa PHP portátil em produção.
 - [x] Integrar a observação de executáveis PHP no host Linux ao ciclo
   autorizado. Exercitar o coletor em Linux com processo PHP real.
 - [x] Entregar o coletor local opcional de observações PHP e testar a leitura
@@ -1642,7 +1647,13 @@ Recibo: docs/evidence/telemetry-delivery-20261125.md.
 - [x] Oferecer leitura local do containerd para uma tarefa, com ecossistema
   explícito e controle de UID. A prova temporária no Agente 73 retornou
   os 207 pacotes e recusou outra tarefa e outro UID.
-- [ ] Qualificar o dpkg containerd no piloto instalado.
+- [x] Permitir tarefas containerd autorizadas simultaneamente na
+  configuração local do auxiliar, mantendo captura serializada por
+  socket. Os testes Linux confirmaram autorização por tarefa e
+  ecossistema, rejeição de configuração inválida e limite concorrente.
+- [x] Qualificar o dpkg containerd no piloto instalado. O Agente 73 na
+  `0.8.72-rc.13` entregou 207 instalações com cobertura completa e hash
+  igual ao inventário Docker da mesma tarefa.
 - [x] Integrar o RPM SQLite em contêineres Docker e tarefas containerd
   autorizados. Conferir estabilidade da base e do WAL e consultar cópia
   privada pelo RPM do host. No laboratório, Docker reportou 107 pacotes
@@ -1660,7 +1671,7 @@ Recibo: docs/evidence/telemetry-delivery-20261125.md.
 - [x] Qualificar módulos dinâmicos e PHP em execução no piloto Linux. A
   geração 1, revisão 2 do Agente 70 teve 139 módulos aceitos em produção,
   com cobertura completa.
-- [ ] Qualificar Windows, PHP portátil e imagens containerd no piloto
+- [ ] Qualificar o inventário do Registro Windows e as imagens containerd no piloto
   instalado. Declarar cobertura ausente onde não há fonte.
   No Inspect, a captura de módulos com a `0.8.72-rc.10` ficou parcial.
   O módulo `fileinfo` mapeado tinha 8.653.120 bytes, acima do limite de

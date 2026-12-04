@@ -424,11 +424,18 @@ e defina `AICEBERG_CONTAINERD_INVENTORY_NAMESPACE`,
 individual a autorizar. O serviço usa `/usr/bin/ctr` e o socket padrão
 `/run/containerd/containerd.sock`.
 
+Para autorizar várias tarefas no mesmo namespace, configure
+`AICEBERG_CONTAINERD_INVENTORY_TASKS='[{"task":"tarefa-php","ecosystem":"dpkg"},{"task":"tarefa-mysql","ecosystem":"rpm"}]'`
+com os IDs exatos das tarefas autorizadas. A lista aceita até 16 vínculos.
+Nesse modo, deixe as variáveis de tarefa e ecossistema individuais
+ausentes. O serviço executa uma captura por vez em qualquer dos modos.
+As tarefas RPM continuam a exigir um utilitário RPM compatível no host.
+
 Valide a unidade e inicie o serviço. No Agente, mantenha os opt-ins de
 inventário geral, pacotes e contêineres e defina
 `AICEBERG_AGENT_CONTAINERD_INVENTORY_SOCKET_ENABLED=true`. Autorize no
-Web a instância derivada do mesmo namespace, tarefa e ecossistema.
-O soquete local aceita só a conta `aiceberg_agent` e só essa instância.
+Web cada instância derivada do mesmo namespace, tarefa e ecossistema.
+O soquete local aceita só a conta `aiceberg_agent` e as instâncias cadastradas.
 O Agente confere se o outro processo é root. No smoke, confirme que
 o Agente recebe a tarefa, que uma segunda identidade é recusada e que
 a conta continua sem permissão no socket administrativo.

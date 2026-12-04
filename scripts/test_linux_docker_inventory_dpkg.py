@@ -68,7 +68,8 @@ class DockerInventoryTest(unittest.TestCase):
             ]:
                 with self.subTest(method=method, path=path):
                     self.assertGreaterEqual(self.request(proxy, method, path)[0], 400)
-            self.assertGreaterEqual(self.request(proxy, "GET", allowed_archive, b"body")[0], 400)
+            # A declared body must be rejected before the proxy reads any of it.
+            self.assertEqual(self.request(proxy, "GET", allowed_archive, {"Content-Length": "4"})[0], 403)
             self.assertEqual(len(engine.requests), 2)
         finally:
             proxy.shutdown()
@@ -77,10 +78,10 @@ class DockerInventoryTest(unittest.TestCase):
                 thread.join()
 
     @staticmethod
-    def request(proxy, method, path, body=None):
+    def request(proxy, method, path, headers=None):
         connection = MODULE["DockerConnection"](proxy.server_address)
         try:
-            connection.request(method, path, body)
+            connection.request(method, path, headers=headers or {})
             response = connection.getresponse()
             return response.status, response.read()
         finally:

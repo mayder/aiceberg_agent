@@ -24,6 +24,7 @@ const (
 	containerdInventoryRoute     = "/v1/inventory/"
 	containerdInventoryReplySize = securityinventory.MaxPages * securityinventory.MaxPageBytes
 	containerdInventoryTimeout   = rpmTimeBudget + 3*time.Second
+	maxContainerdInventoryTasks  = 16
 )
 
 // CaptureContainerdPackages selects the local operator's optional, restricted socket.
@@ -44,29 +45,55 @@ func captureContainerdPackagesDirect(ctx context.Context, cfg config.Config, ins
 	return CaptureLinuxContainerdRPM(ctx, cfg, instance)
 }
 
-// ContainerdInventoryHandler accepts only the instance bound to this local service.
+type ContainerdInventoryTask struct {
+	Task      string `json:"task"`
+	Ecosystem string `json:"ecosystem"`
+}
+
+// ContainerdInventoryHandler preserves the single-task service configuration.
 func ContainerdInventoryHandler(cfg config.Config, task, ecosystem string) (http.Handler, error) {
-	var instance string
-	var ok bool
-	switch ecosystem {
-	case "dpkg":
-		instance, ok = containers.ContainerdDPKGInstance(cfg.ContainerContainerdNamespace, task)
-	case "rpm":
-		instance, ok = containers.ContainerdRPMInstance(cfg.ContainerContainerdNamespace, task)
+	return ContainerdInventoryHandlerForTasks(cfg, []ContainerdInventoryTask{{Task: task, Ecosystem: ecosystem}})
+}
+
+// ContainerdInventoryHandlerForTasks accepts only instances explicitly bound to this local service.
+func ContainerdInventoryHandlerForTasks(cfg config.Config, tasks []ContainerdInventoryTask) (http.Handler, error) {
+	if len(tasks) == 0 || len(tasks) > maxContainerdInventoryTasks {
+		return nil, errors.New("invalid number of containerd inventory tasks")
 	}
-	if !ok {
-		return nil, errors.New("invalid containerd inventory task or ecosystem")
+	routes := make(map[string]string, len(tasks))
+	for _, task := range tasks {
+		instance, ok := containerdInventoryTaskInstance(cfg.ContainerContainerdNamespace, task)
+		if !ok {
+			return nil, errors.New("invalid containerd inventory task or ecosystem")
+		}
+		path := containerdInventoryRoute + instance
+		if _, exists := routes[path]; exists {
+			return nil, errors.New("duplicate containerd inventory task")
+		}
+		routes[path] = instance
 	}
-	return containerdInventoryHandler(instance, func(ctx context.Context) (securityinventory.Capture, error) {
+	return containerdInventoryHandler(routes, func(ctx context.Context, instance string) (securityinventory.Capture, error) {
 		return captureContainerdPackagesDirect(ctx, cfg, instance)
 	}), nil
 }
 
-func containerdInventoryHandler(instance string, capture func(context.Context) (securityinventory.Capture, error)) http.Handler {
+func containerdInventoryTaskInstance(namespace string, task ContainerdInventoryTask) (string, bool) {
+	switch task.Ecosystem {
+	case "dpkg":
+		return containers.ContainerdDPKGInstance(namespace, task.Task)
+	case "rpm":
+		return containers.ContainerdRPMInstance(namespace, task.Task)
+	default:
+		return "", false
+	}
+}
+
+func containerdInventoryHandler(routes map[string]string, capture func(context.Context, string) (securityinventory.Capture, error)) http.Handler {
 	var active sync.Mutex
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.EscapedPath() != containerdInventoryRoute+instance ||
-			r.URL.RawQuery != "" || r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
+		instance, allowed := routes[r.URL.EscapedPath()]
+		if r.Method != http.MethodGet || !allowed ||
+			r.URL.RawQuery != "" || r.URL.ForceQuery || r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
@@ -75,7 +102,7 @@ func containerdInventoryHandler(instance string, capture func(context.Context) (
 			return
 		}
 		defer active.Unlock()
-		observation, err := capture(r.Context())
+		observation, err := capture(r.Context(), instance)
 		if err != nil {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return

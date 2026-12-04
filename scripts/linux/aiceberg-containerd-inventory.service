@@ -1,5 +1,5 @@
 [Unit]
-Description=Read package inventory from one authorized containerd task
+Description=Read package inventory from authorized containerd tasks
 After=containerd.service docker.service
 
 [Service]
