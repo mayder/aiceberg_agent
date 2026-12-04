@@ -439,8 +439,12 @@ Executar somente os protocolos que precisam de proximidade do host/rede, com con
   macOS arm64. Linux arm64 confirmou escopo, fechamento do socket no
   cancelamento e orçamento sob UID sem privilégios. Piloto instalado pendente.
 - [x] MySQL somente leitura com status global permitido, TLS, credencial
-  por escopo e limite de transporte. Validado em MySQL 8.4 local com
-  `caching_sha2_password` e sem grants de tabelas. Matriz instalada pendente.
+  por escopo e limite de transporte. A validação da identidade em
+  certificados sem SAN aceita SHA-256 da folha com CA explícita no
+  perfil local do check. O teste confirma a recusa com CA ou folha
+  divergente. O aceite instalado segue no piloto do Inspect.
+  Validado em MySQL 8.4 local com `caching_sha2_password` e sem grants
+  de tabelas.
 - [x] VMware/vCenter via HTTPS e credencial local, consultando os
   atributos aprovados de uma VM por ID/UUID. Testado com os modelos
   TLS de vCenter e ESXi. Logout autenticado após cancelamento confirmado

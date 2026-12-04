@@ -2,8 +2,6 @@ package agentless
 
 import (
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"database/sql"
 	"errors"
 	"io"
@@ -81,12 +79,9 @@ func runMySQL(ctx context.Context, job entities.AgentlessJob) Result {
 }
 
 func openMySQLProbe(profile mysqlProbeProfile, budget time.Duration) (*sql.DB, error) {
-	trust := &tls.Config{ServerName: profile.Host, MinVersion: tls.VersionTLS12}
-	if profile.CAPEM != "" {
-		trust.RootCAs = x509.NewCertPool()
-		if !trust.RootCAs.AppendCertsFromPEM([]byte(profile.CAPEM)) {
-			return nil, errMySQLCredential
-		}
+	trust, err := mysqlProbeTLS(profile)
+	if err != nil {
+		return nil, err
 	}
 	cfg := mysql.NewConfig()
 	cfg.User, cfg.Passwd = profile.User, profile.Password

@@ -23,6 +23,7 @@ type mysqlProbeProfile struct {
 	User       string `json:"user"`
 	Password   string `json:"password"`
 	CAPEM      string `json:"ca_pem,omitempty"`
+	CertSHA256 string `json:"cert_sha256,omitempty"`
 }
 
 var mysqlProbeUsername = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,31}$`)
