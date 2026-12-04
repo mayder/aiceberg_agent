@@ -2,8 +2,6 @@ package agentless
 
 import (
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"os"
 	"strconv"
@@ -71,13 +69,9 @@ func postgresConnectionConfig(profile postgresProfile, budgetMS int64) (*pgx.Con
 	if err != nil {
 		return nil, errPostgresCredential
 	}
-	tlsConfig := &tls.Config{ServerName: profile.Host, MinVersion: tls.VersionTLS12}
-	if profile.CAPEM != "" {
-		cas := x509.NewCertPool()
-		if !cas.AppendCertsFromPEM([]byte(profile.CAPEM)) {
-			return nil, errPostgresCredential
-		}
-		tlsConfig.RootCAs = cas
+	tlsConfig, err := sqlProbeTLS(profile.Host, profile.CAPEM, profile.CertSHA256)
+	if err != nil {
+		return nil, errPostgresCredential
 	}
 	cfg.Host, cfg.Port = profile.Host, uint16(profile.Port)
 	cfg.Database, cfg.User, cfg.Password = profile.Database, profile.User, profile.Password

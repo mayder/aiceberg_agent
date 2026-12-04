@@ -430,6 +430,8 @@ Executar somente os protocolos que precisam de proximidade do host/rede, com con
 - [x] PostgreSQL somente leitura com presets de catálogo, TLS/SCRAM, perfil
   privado do HUB e validação em banco real de loopback. Demais SGBDs,
   Windows, configuração no Admin e aceitação instalada seguem abertos.
+  A validação de confiança por SHA-256 da folha e CA explícita é
+  compartilhada com o MySQL. Candidata de piloto preserva TLS e SCRAM.
 - [x] Runner separado de navegador com Chrome/Chromium headless, contrato
   declarativo, orçamento e rede por origem/IP. Navegação, clique e asserção
   validados em Chrome no macOS. O HUB já usa a receita aprovada e o socket

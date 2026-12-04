@@ -26,6 +26,7 @@ type postgresProfile struct {
 	User       string `json:"user"`
 	Password   string `json:"password"`
 	CAPEM      string `json:"ca_pem,omitempty"`
+	CertSHA256 string `json:"cert_sha256,omitempty"`
 }
 
 func loadPostgresProfile(path string, job entities.AgentlessJob, selection monitoring.PostgresSelection) (postgresProfile, error) {

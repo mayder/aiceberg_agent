@@ -79,9 +79,9 @@ func runMySQL(ctx context.Context, job entities.AgentlessJob) Result {
 }
 
 func openMySQLProbe(profile mysqlProbeProfile, budget time.Duration) (*sql.DB, error) {
-	trust, err := mysqlProbeTLS(profile)
+	trust, err := sqlProbeTLS(profile.Host, profile.CAPEM, profile.CertSHA256)
 	if err != nil {
-		return nil, err
+		return nil, errMySQLCredential
 	}
 	cfg := mysql.NewConfig()
 	cfg.User, cfg.Passwd = profile.User, profile.Password

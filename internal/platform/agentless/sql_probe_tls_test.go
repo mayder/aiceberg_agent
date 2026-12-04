@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-func TestMySQLProbeTLSVerifiesExplicitLeafAndChain(t *testing.T) {
+func TestSQLProbeTLSVerifiesExplicitLeafAndChain(t *testing.T) {
 	leaf, ca := mysqlTLSFixture(t)
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
@@ -40,9 +40,9 @@ func TestMySQLProbeTLSVerifiesExplicitLeafAndChain(t *testing.T) {
 		{"invalid pin", ca, "invalid", false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			trust, err := mysqlProbeTLS(mysqlProbeProfile{Host: "127.0.0.1", CAPEM: tc.ca, CertSHA256: tc.fingerprint})
+			trust, err := sqlProbeTLS("127.0.0.1", tc.ca, tc.fingerprint)
 			if tc.invalid {
-				if err != errMySQLCredential {
+				if err != errSQLTLSPolicy {
 					t.Fatalf("expected invalid credential, got %v", err)
 				}
 				return
@@ -60,6 +60,39 @@ func TestMySQLProbeTLSVerifiesExplicitLeafAndChain(t *testing.T) {
 				t.Fatalf("unexpected TLS result: %v", err)
 			}
 		})
+	}
+}
+
+func TestPostgresConfigAcceptsPinnedSelfIssuedLeaf(t *testing.T) {
+	t.Setenv("PGSERVICE", "")
+	key := mysqlTLSKey(t)
+	now := time.Now()
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(3), Subject: pkix.Name{CommonName: "other-host"},
+		DNSNames: []string{"other-host"}, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour),
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(der)
+	cfg, err := postgresConnectionConfig(postgresProfile{
+		Host: "127.0.0.1", Port: 5432, Database: "postgres", User: "collector", Password: "fixture",
+		CAPEM: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})), CertSHA256: hex.EncodeToString(digest[:]),
+	}, 2000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.RequireAuth != "scram-sha-256" || cfg.Fallbacks != nil || cfg.TLSConfig.VerifyConnection == nil {
+		t.Fatal("PostgreSQL must retain TLS and SCRAM requirements")
+	}
+	if err := cfg.TLSConfig.VerifyConnection(tls.ConnectionState{PeerCertificates: []*x509.Certificate{leaf}}); err != nil {
+		t.Fatal(err)
 	}
 }
 
