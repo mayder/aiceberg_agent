@@ -374,7 +374,9 @@ Contratos locais de políticas e recibos, seletores e projeção de latência e
 métricas dos novos protocolos foram isolados no núcleo. A integração dos
 adaptadores, da fila e das credenciais fica em entrega separada.
 
-Status: implementação parcial; candidata rc.1 instalada no HUB84, teste físico pendente. Prioridade: P1. Coordenação: Web PKG-116 e Runtime PKG-20.
+Status: qualificação instalada parcial. Piloto SNMPv1 da SADA validado
+em 15 sensores. Inspect confirmou MySQL, PostgreSQL e OpenMetrics em
+canários instalados. Prioridade: P1. Coordenação: Web PKG-116 e Runtime PKG-20.
 
 ### Objetivo
 
@@ -416,8 +418,9 @@ Executar somente os protocolos que precisam de proximidade do host/rede, com con
   OpenMetrics 1.0 no HUB, seletores exatos e escopo validado. Teste em
   loopback cobre dados, cancelamento e limites. O HUB 4 do Inspect em
   `0.8.72-rc.16` entregou os dois formatos em 03/12/2026, nos recibos
-  24335400 e 24335514. O aceite de autenticação por HTTPS no HUB
-  instalado segue pendente.
+  24335400 e 24335514. Em 04/12, o HUB 4 em `0.8.72-rc.17` entregou
+  OpenMetrics com Basic sobre TLS no recibo 24516893. O canário foi
+  desativado após confirmar a amostra.
 - [x] JMX via Jolokia no HUB, com leitura em lote de atributos exatos,
   proteção de transporte comum aos exporters e prova com OpenJDK 17.
   Autenticação e validação instalada seguem pendentes.
@@ -426,10 +429,12 @@ Executar somente os protocolos que precisam de proximidade do host/rede, com con
   OpenJDK 17 comprovadas em fixture local. O HUB executa JAR com SHA-256 verificado. Piloto instalado pendente.
 - [x] Credenciais Basic/Bearer por referência local para OpenMetrics e
   Jolokia com TLS verificado, escopo completo e isolamento no transporte.
-  Configuração no Admin e aceite instalado seguem pendentes.
+  Configuração no Admin entregue. O aceite instalado de Jolokia e o
+  caminho Bearer permanecem pendentes.
 - [x] PostgreSQL somente leitura com presets de catálogo, TLS/SCRAM, perfil
-  privado do HUB e validação em banco real de loopback. Demais SGBDs,
-  Windows, configuração no Admin e aceitação instalada seguem abertos.
+  privado do HUB e validação em banco real de loopback. O HUB local do
+  Agente 70 confirmou quatro métricas em produção no recibo 24512427.
+  A ampliação para outros bancos e Windows segue aberta.
   A validação de confiança por SHA-256 da folha e CA explícita é
   compartilhada com o MySQL. Candidata de piloto preserva TLS e SCRAM.
 - [x] Runner separado de navegador com Chrome/Chromium headless, contrato
@@ -444,7 +449,8 @@ Executar somente os protocolos que precisam de proximidade do host/rede, com con
   por escopo e limite de transporte. A validação da identidade em
   certificados sem SAN aceita SHA-256 da folha com CA explícita no
   perfil local do check. O teste confirma a recusa com CA ou folha
-  divergente. O aceite instalado segue no piloto do Inspect.
+  divergente. O HUB 4 confirmou quatro métricas do MySQL OCI em produção
+  no recibo 24507952.
   Validado em MySQL 8.4 local com `caching_sha2_password` e sem grants
   de tabelas.
 - [x] VMware/vCenter via HTTPS e credencial local, consultando os
