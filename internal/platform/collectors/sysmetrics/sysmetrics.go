@@ -1467,20 +1467,22 @@ func collectServicesSystemd() []serviceSnap {
 	if err != nil {
 		return nil
 	}
-	out, err := exec.Command(path, "list-units", "--type=service", "--state=running,failed", "--no-legend", "--plain").Output()
+	out, err := exec.Command(path, "list-units", "--type=service", "--state=running,failed", "--no-legend", "--plain", "--no-pager").Output()
 	if err != nil {
 		return nil
 	}
+	return parseSystemdServices(string(out))
+}
+
+func parseSystemdServices(output string) []serviceSnap {
 	var services []serviceSnap
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	for _, ln := range lines {
-		fields := strings.Fields(ln)
-		if len(fields) < 2 {
+	for line := range strings.SplitSeq(output, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 4 || !strings.HasSuffix(fields[0], ".service") {
 			continue
 		}
-		name := fields[0]
-		loadActive := fields[1]
-		services = append(services, serviceSnap{Name: name, Status: loadActive})
+		// list-units columns begin with UNIT, LOAD, ACTIVE and SUB.
+		services = append(services, serviceSnap{Name: fields[0], Status: fields[2]})
 	}
 	return services
 }

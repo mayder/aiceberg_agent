@@ -1,5 +1,11 @@
 # BUGS.md
 
+## BUG-20261204-SYSTEMD — serviço com falha aparecia como carregado
+
+- O coletor Linux lia `LOAD` de `systemctl list-units` como estado do serviço. Um serviço em `failed` podia ser gravado como `loaded` e passar pelo threshold.
+- O agente lê a coluna `ACTIVE`. Mantém a seleção de unidades em execução ou em falha. Uma regra com alerta por ausência continua detectando a parada normal quando a unidade sai dessa seleção.
+- A regressão cobre unidades Linux em execução e com falha, incluindo a mesma coluna `LOAD=loaded` e linhas que não representam um serviço completo.
+
 ## BUG-20261104-CPU-RELAY — trabalho redundante no HUB e envio preso ao loop do relay
 
 P1/PKG-33. Piloto0.8.64/HUB84: escrita26,67→5,93MB/s; CPU média do processo44,87%, ainda elevada. Relay124/0.8.52 teve48,789s entre timestamp do envelope e recebimento na API; esse total não prova em qual salto ocorreu a espera. O relay usa timer de flush no mesmo select das coletas; trabalho síncrono pode adiar seu tratamento. O HUB materializa corpos JSON na recepção e leitura da fila e os serializa novamente, inclusive corpos retidos. Candidato0.8.65 elimina essa materialização no HUB, adiciona worker independente no relay e carimbo de ingresso para separar os saltos. Não declara48,789s integralmente explicados nem CPU produtiva resolvida. Testes reais HTTP/Bolt/race, falha/reabertura, split e benchmarks passaram. Publicação/piloto requerem autorização nova. Evidência: docs/evidence/hub-cpu-relay-arrival-local-20261104.md. Sem limpeza, replay, SQL ou alteração de credencial.
