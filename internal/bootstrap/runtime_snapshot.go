@@ -47,11 +47,12 @@ func buildSelfHealRuntimeSnapshot(
 			"relay_outbox_async_enabled":          mode == "relay" && cfg.RelayOutboxAsyncEnabled,
 		},
 		"agentless_runtime": map[string]any{
-			"poll_sec":    settings.PollSec,
-			"flush_sec":   settings.FlushSec,
-			"jobs_limit":  settings.JobsLimit,
-			"lock_sec":    settings.LockSec,
-			"flush_batch": settings.FlushBatch,
+			"respect_due_at": cfg.AgentlessRespectDueAt,
+			"poll_sec":       settings.PollSec,
+			"flush_sec":      settings.FlushSec,
+			"jobs_limit":     settings.JobsLimit,
+			"lock_sec":       settings.LockSec,
+			"flush_batch":    settings.FlushBatch,
 		},
 		"prefs_snapshot": sanitizePrefsSnapshot(prefs),
 		"local_state": map[string]any{

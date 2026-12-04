@@ -71,24 +71,24 @@ func executeBasicProbe(ctx context.Context, client snmpClient, payload *snmpPayl
 	if packet == nil || packet.Version != expected || packet.PDUType != gosnmp.GetResponse {
 		return finishBasicProbe(payload, started, "invalid_response", "snmp_fail")
 	}
+	if packet.Error == gosnmp.NoError && (len(packet.Variables) > 1 || packet.ErrorIndex != 0) {
+		return finishBasicProbe(payload, started, "invalid_response", "snmp_fail")
+	}
 	report.ResponseReceived, report.ResponseVersion, report.Phase = true, version, "response"
 	if packet.Error != gosnmp.NoError {
 		report.PDUError = basicPDUError(packet.Error)
 		return finishBasicProbe(payload, started, "pdu_error", "snmp_no_data")
 	}
-	for _, variable := range packet.Variables {
-		if strings.TrimPrefix(variable.Name, ".") != oid {
-			continue
-		}
-		value, ok := basicProbeValue(oid, variable)
-		if !ok {
-			return finishBasicProbe(payload, started, "unsupported_value", "snmp_no_data")
-		}
-		payload.Sys[oid], payload.Scalars[oid], payload.OIDs[oid] = value, value, value
-		payload.addGroupStats("custom", snmpGroupStats{GetAttempts: 1, GetSuccess: 1})
-		return finishBasicProbe(payload, started, "value", "")
+	if len(packet.Variables) == 0 || strings.TrimPrefix(packet.Variables[0].Name, ".") != oid {
+		return finishBasicProbe(payload, started, "missing_value", "snmp_no_data")
 	}
-	return finishBasicProbe(payload, started, "missing_value", "snmp_no_data")
+	value, ok := basicProbeValue(oid, packet.Variables[0])
+	if !ok {
+		return finishBasicProbe(payload, started, "unsupported_value", "snmp_no_data")
+	}
+	payload.Sys[oid], payload.Scalars[oid], payload.OIDs[oid] = value, value, value
+	payload.addGroupStats("custom", snmpGroupStats{GetAttempts: 1, GetSuccess: 1})
+	return finishBasicProbe(payload, started, "value", "")
 }
 
 func finishBasicProbe(payload *snmpPayload, started time.Time, outcome, code string) Result {

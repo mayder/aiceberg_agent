@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +27,28 @@ type AgentlessFetchOptions struct {
 	CommandID     string
 	CorrelationID string
 	CheckIDs      []int
+}
+
+// AgentlessCommandBlockedError carries a safe reason for an empty, scoped job pull.
+type AgentlessCommandBlockedError struct{ code string }
+
+func (e *AgentlessCommandBlockedError) Error() string { return e.code }
+
+type agentlessBlockedCheck struct {
+	CheckID int    `json:"check_id"`
+	Code    string `json:"code"`
+}
+
+func agentlessDispatchReason(code string) string {
+	switch code {
+	case "diagnostic_probe_authorization_revoked", "diagnostic_probe_execution_inactive",
+		"diagnostic_probe_target_changed", "diagnostic_probe_not_dispatchable",
+		"snmp_credential_reference_required", "snmp_binding_scope_invalid",
+		"snmp_v1_pilot_disabled", "snmp_v1_agent_update_required", "snmp_profile_version_unsupported":
+		return code
+	default:
+		return "agentless_job_blocked"
+	}
 }
 
 func NewAgentlessHubClient(cfg config.Config) *AgentlessHubClient {
@@ -79,13 +102,18 @@ func (c *AgentlessHubClient) FetchJobsWithOptions(ctx context.Context, limit int
 	} else {
 		params.Set("lock", "0")
 	}
-	if commandID := strings.TrimSpace(opts.CommandID); commandID != "" {
+	commandID := strings.TrimSpace(opts.CommandID)
+	checkIDs := joinPositiveInts(opts.CheckIDs)
+	if c.cfg.AgentlessRespectDueAt && commandID == "" && checkIDs == "" {
+		params.Set("due_grace_sec", "0")
+	}
+	if commandID != "" {
 		params.Set("command_id", commandID)
 	}
 	if correlationID := strings.TrimSpace(opts.CorrelationID); correlationID != "" {
 		params.Set("correlation_id", correlationID)
 	}
-	if checkIDs := joinPositiveInts(opts.CheckIDs); checkIDs != "" {
+	if checkIDs != "" {
 		params.Set("check_ids", checkIDs)
 	}
 	if c.canResolveSNMPCredentials(endpoint) {
@@ -106,12 +134,22 @@ func (c *AgentlessHubClient) FetchJobsWithOptions(ctx context.Context, limit int
 		return nil, fmt.Errorf("jobs http %d", resp.StatusCode)
 	}
 	var out struct {
-		Status string                  `json:"status"`
-		Count  int                     `json:"count"`
-		Jobs   []entities.AgentlessJob `json:"jobs"`
+		Status        string                  `json:"status"`
+		Count         int                     `json:"count"`
+		Jobs          []entities.AgentlessJob `json:"jobs"`
+		CorrelationID string                  `json:"correlation_id"`
+		BlockedChecks []agentlessBlockedCheck `json:"blocked_checks"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		return nil, fmt.Errorf("invalid agentless jobs response")
+	}
+	if len(out.Jobs) == 0 && strings.TrimSpace(opts.CommandID) != "" &&
+		(strings.TrimSpace(opts.CorrelationID) == "" || out.CorrelationID == strings.TrimSpace(opts.CorrelationID)) {
+		for _, blocked := range out.BlockedChecks {
+			if blocked.CheckID > 0 && slices.Contains(opts.CheckIDs, blocked.CheckID) {
+				return nil, &AgentlessCommandBlockedError{code: agentlessDispatchReason(blocked.Code)}
+			}
+		}
 	}
 	for i := range out.Jobs {
 		job := &out.Jobs[i]
@@ -179,8 +217,8 @@ func (c *AgentlessHubClient) SendObservations(ctx context.Context, list []entiti
 			item["segment_started_at"] = o.SegmentStartedAt.Format("2006-01-02 15:04:05")
 			item["delivery_timing"].(map[string]any)["collection_started_at"] = o.SegmentStartedAt.UTC().Format(time.RFC3339Nano)
 		}
-		if o.DedupeKey != "" {
-			item["dedupe_key"] = o.DedupeKey
+		if key := o.DeliveryDedupeKey(); key != "" {
+			item["dedupe_key"] = key
 		}
 		if o.EndpointID != nil {
 			item["endpoint_id"] = *o.EndpointID
@@ -215,7 +253,8 @@ func (c *AgentlessHubClient) SendObservations(ctx context.Context, list []entiti
 		FailureClass string `json:"failure_class"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&ack); err != nil {
-		return fmt.Errorf("agentless acknowledgement unavailable")
+		// A successful HTTP response with an unreadable acknowledgement leaves delivery unconfirmed.
+		return &AgentlessDeliveryError{}
 	}
 	if ack.Status != "ok" || ack.Failed != 0 || (ack.Saved != nil && *ack.Saved != len(list)) {
 		return &AgentlessDeliveryError{PayloadRejected: ack.Failed > 0 && ack.FailureClass == "payload"}

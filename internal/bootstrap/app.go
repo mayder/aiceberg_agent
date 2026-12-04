@@ -419,7 +419,7 @@ func Run(ctx context.Context, cfg config.Config, log logger.Logger) error {
 		RuntimeSnapshot: func() map[string]any {
 			p := prefStore.Get()
 			settings := agentlessSettings()
-			return withOutboxRuntimeEvidence(buildSelfHealRuntimeSnapshot(cfg, mode, p, settings, agentlessUC != nil, selfUpdateUC), outboxRepo, flushUC)
+			return withOutboxRuntimeEvidence(buildSelfHealRuntimeSnapshot(cfg, mode, p, settings, agentlessUC != nil, selfUpdateUC), outboxRepo, flushUC, agentlessUC)
 		},
 	})
 	commandDedupe := usecase.NewCommandIdempotency(6*time.Hour, 2048)
@@ -698,8 +698,12 @@ func Run(ctx context.Context, cfg config.Config, log logger.Logger) error {
 		}
 		failureClass := "collect_failed"
 		var pending *usecase.AgentlessPendingDeliveryError
-		if errors.As(err, &pending) {
+		var blocked *agentlessremote.AgentlessCommandBlockedError
+		switch {
+		case errors.As(err, &pending):
 			failureClass = "agentless_delivery_pending"
+		case errors.As(err, &blocked):
+			failureClass = blocked.Error()
 		}
 		_ = activeChannelClient.SendEvent(runCtx, channel.Envelope{
 			Type:          channel.TypeError,

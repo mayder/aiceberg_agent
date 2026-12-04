@@ -1,6 +1,7 @@
 package agentless
 
 import (
+	"slices"
 	"sync"
 	"time"
 
@@ -36,6 +37,17 @@ func (m *MemStore) Peek(n int) ([]entities.AgentlessObservation, error) {
 	cp := make([]entities.AgentlessObservation, n)
 	copy(cp, m.queue[:n])
 	return cp, nil
+}
+
+func (m *MemStore) HasPending(ids []string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, observation := range m.queue {
+		if slices.Contains(ids, observation.ID) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (m *MemStore) Delete(ids []string) error {

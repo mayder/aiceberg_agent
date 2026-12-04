@@ -7,8 +7,17 @@ import (
 	"github.com/you/aiceberg_agent/internal/domain/usecase"
 )
 
-func withOutboxRuntimeEvidence(snapshot map[string]any, repo ports.OutboxRepo, flush *usecase.FlushOutbox) map[string]any {
+func withOutboxRuntimeEvidence(snapshot map[string]any, repo ports.OutboxRepo, flush *usecase.FlushOutbox, agentless *usecase.AgentlessHub) map[string]any {
 	snapshot["outbox_runtime"] = buildOutboxRuntimeEvidence(repo, flush)
+	if agentless != nil {
+		headroom, pending, err := agentless.OutboxAdmissionSnapshot()
+		evidence := map[string]any{"available": err == nil}
+		if err == nil {
+			evidence["pending_items"] = pending
+			evidence["admission_headroom"] = headroom
+		}
+		snapshot["agentless_outbox_runtime"] = evidence
+	}
 	return snapshot
 }
 

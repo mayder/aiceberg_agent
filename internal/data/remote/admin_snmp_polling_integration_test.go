@@ -186,12 +186,25 @@ func verifyAdminSNMPReceiptRollback(t *testing.T, ctx context.Context, bridge *a
 		t.Fatal("the observation was lost from the outbox after a failed receipt", err)
 	}
 	bridge.fixture(t, map[string]any{"path": "/fixture/restore-receipt-write"}, &control)
+	bridge.truncateNextObservationAck.Store(true)
+	if err := client.SendObservations(ctx, batch); !errors.As(err, &failure) || failure.PayloadRejected {
+		t.Fatalf("an incomplete acknowledgement should leave delivery pending: %v", err)
+	}
+	bridge.fixture(t, map[string]any{"path": "/fixture/receipt", "command_id": commandID}, &receipt)
+	if receipt.Status != "finished" || receipt.StoredObservations != 1 {
+		t.Fatalf("the Web did not commit before the acknowledgement was lost: %+v", receipt)
+	}
+	pending, err = store.Peek(1)
+	if err != nil || len(pending) != 1 || pending[0].ID != batch[0].ID {
+		t.Fatal("an incomplete acknowledgement removed the observation", err)
+	}
 }
 
 type adminSNMPBridge struct {
-	mu     sync.Mutex
-	stdin  *json.Encoder
-	stdout *json.Decoder
+	mu                         sync.Mutex
+	stdin                      *json.Encoder
+	stdout                     *json.Decoder
+	truncateNextObservationAck atomic.Bool
 }
 
 func startAdminSNMPBridge(t *testing.T, ctx context.Context, root string, port int) *adminSNMPBridge {
@@ -265,6 +278,10 @@ func (b *adminSNMPBridge) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
+	if r.URL.Path == "/v1/hub-agentless/observations" && status == http.StatusOK && b.truncateNextObservationAck.Swap(false) {
+		_, _ = w.Write([]byte(`{"status":"ok","saved":`))
+		return
+	}
 	_, _ = w.Write(output)
 }
 

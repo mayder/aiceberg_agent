@@ -12,6 +12,7 @@ type AgentlessStore interface {
 	Push(obs entities.AgentlessObservation) error
 	Peek(n int) ([]entities.AgentlessObservation, error)
 	Delete(ids []string) error
+	HasPending(ids []string) (bool, error)
 	Len() (items int, bytes int64)
 }
 
@@ -34,6 +35,10 @@ func (r *agentlessOutboxRepo) Ack(ids []string) error {
 }
 
 func (r *agentlessOutboxRepo) Len() (int, int64) { return r.store.Len() }
+
+func (r *agentlessOutboxRepo) HasPending(ids []string) (bool, error) {
+	return r.store.HasPending(ids)
+}
 
 func (r *agentlessOutboxRepo) AdmissionState() (int, int64, error) {
 	if admission, ok := r.store.(ports.AgentlessOutboxAdmission); ok {

@@ -29,6 +29,15 @@ func TestSNMPPilotReceiptsFromUDPQualifyThroughTheWebExport(t *testing.T) {
 	if root == "" {
 		t.Skip("explicit Web checkout required")
 	}
+	for _, scalar := range []string{"uptime", "object_id", "description"} {
+		t.Run(scalar, func(t *testing.T) {
+			verifySNMPPilotScalar(t, root, scalar)
+		})
+	}
+}
+
+func verifySNMPPilotScalar(t *testing.T, root, scalar string) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	port, requests, silent := startAdminSNMPDevice(t)
@@ -48,29 +57,58 @@ func TestSNMPPilotReceiptsFromUDPQualifyThroughTheWebExport(t *testing.T) {
 	var checkID int
 	for cycle := range 3 {
 		waitForSNMPPilotFixtureCycle(t, ctx, start.Add(time.Second+200*time.Millisecond+time.Duration(cycle)*2*time.Second))
-		checkID = runSNMPPilotFixtureCycle(t, ctx, bridge, client, "ok")
+		checkID = runSNMPPilotFixtureCycle(t, ctx, bridge, client, scalar, "ok")
 		if requests.Load() != int64(cycle+1) {
 			t.Fatal("a pilot cycle used more than one UDP request")
 		}
 	}
-	report := validateSNMPPilotFixtureExport(t, ctx, root, bridge, checkID, start, end, 0)
+	report := validateSNMPPilotFixtureExport(t, ctx, root, bridge, checkID, start, end, scalar, 0)
 	if !report.Qualified || len(report.ExecutionIDs) != 3 ||
-		report.EndpointID != pilotFixtureEndpointID || report.ExecutorID != 1 || report.Version != "v1" {
+		report.EndpointID != pilotFixtureEndpointID || report.ExecutorID != 1 || report.Version != "v1" || report.Scalar != scalar {
 		t.Fatalf("the Web export did not qualify the three local receipts: %+v", report)
 	}
 
 	silent.Store(true)
-	runSNMPPilotFixtureCycle(t, ctx, bridge, client, "timeout")
+	runSNMPPilotFixtureCycle(t, ctx, bridge, client, scalar, "timeout")
 	if requests.Load() != 4 {
 		t.Fatal("the timed-out pilot cycle retried or did not send its GET")
 	}
-	if report := validateSNMPPilotFixtureExport(t, ctx, root, bridge, checkID, start, end, 1); report.Qualified || report.Consecutive != 0 {
+	if report := validateSNMPPilotFixtureExport(t, ctx, root, bridge, checkID, start, end, scalar, 1); report.Qualified || report.Consecutive != 0 {
 		t.Fatalf("the latest timeout did not reset the exported sequence: %+v", report)
 	}
 	verifyCancelledSNMPPilotCycle(t, ctx, bridge, client, requests)
 	bridge.fixture(t, map[string]any{"path": "/fixture/check-state"}, &after)
 	if len(before) == 0 || !reflect.DeepEqual(before, after) {
 		t.Fatal("diagnostic cycles changed the operational check state")
+	}
+	verifyInactiveSNMPPilotRevocation(t, ctx, bridge, client, requests)
+}
+
+func verifyInactiveSNMPPilotRevocation(t *testing.T, ctx context.Context, bridge *adminSNMPBridge, client *AgentlessHubClient, requests *atomic.Int64) {
+	t.Helper()
+	before := requests.Load()
+	var command adminSNMPCommand
+	bridge.fixture(t, map[string]any{"path": "/fixture/queue-pilot", "method": "POST", "inactive": true}, &command)
+	options := AgentlessFetchOptions{
+		CommandID: command.CommandID, CorrelationID: command.CorrelationID, CheckIDs: []int{command.CheckID},
+	}
+	dispatched, err := client.FetchJobsWithOptions(ctx, 1, true, 60, options)
+	if err != nil || len(dispatched) != 1 || dispatched[0].CredentialDelivery != "reference-v1" {
+		t.Fatalf("inactive diagnostic was not dispatched by reference: jobs=%d err=%v", len(dispatched), err)
+	}
+	var control []any
+	bridge.fixture(t, map[string]any{"path": "/fixture/revoke-snmpv1"}, &control)
+	obs := agentless.RunJobWithCredentials(ctx, dispatched[0], nil, client.ResolveSNMPCredentials)
+	if obs.Code != "snmp_credential_unavailable" {
+		t.Fatalf("revoked diagnostic was not blocked at credential lookup: %s", obs.Code)
+	}
+	jobs, err := client.FetchJobsWithOptions(ctx, 1, true, 60, options)
+	var blocked *AgentlessCommandBlockedError
+	if len(jobs) != 0 || !errors.As(err, &blocked) || blocked.Error() != "diagnostic_probe_not_dispatchable" {
+		t.Fatalf("revoked inactive check was not classified at dispatch: jobs=%d err=%v", len(jobs), err)
+	}
+	if requests.Load() != before {
+		t.Fatal("revoked inactive check reached the device")
 	}
 }
 
@@ -85,12 +123,16 @@ func waitForSNMPPilotFixtureCycle(t *testing.T, ctx context.Context, due time.Ti
 	}
 }
 
-func runSNMPPilotFixtureCycle(t *testing.T, ctx context.Context, bridge *adminSNMPBridge, client *AgentlessHubClient, expected string) int {
+func runSNMPPilotFixtureCycle(t *testing.T, ctx context.Context, bridge *adminSNMPBridge, client *AgentlessHubClient, scalar, expected string) int {
 	t.Helper()
-	command, job := fetchSNMPPilotFixtureCommand(t, ctx, bridge, client)
+	command, job := fetchSNMPPilotFixtureCommand(t, ctx, bridge, client, scalar)
 	obs := agentless.RunJobWithCredentials(ctx, job, nil, client.ResolveSNMPCredentials)
 	if obs.ProbeReport == nil || obs.ProbeReport.Outcome != expected {
 		t.Fatalf("the diagnostic outcome did not match the device: %s", obs.Code)
+	}
+	if expected == "ok" {
+		var channelResult []any
+		bridge.fixture(t, map[string]any{"path": "/fixture/channel-result", "command_id": command.CommandID}, &channelResult)
 	}
 	if err := client.SendObservations(ctx, []entities.AgentlessObservation{obs}); err != nil {
 		t.Fatal(err)
@@ -98,10 +140,10 @@ func runSNMPPilotFixtureCycle(t *testing.T, ctx context.Context, bridge *adminSN
 	return command.CheckID
 }
 
-func fetchSNMPPilotFixtureCommand(t *testing.T, ctx context.Context, bridge *adminSNMPBridge, client *AgentlessHubClient) (adminSNMPCommand, entities.AgentlessJob) {
+func fetchSNMPPilotFixtureCommand(t *testing.T, ctx context.Context, bridge *adminSNMPBridge, client *AgentlessHubClient, scalar string) (adminSNMPCommand, entities.AgentlessJob) {
 	t.Helper()
 	var command adminSNMPCommand
-	bridge.fixture(t, map[string]any{"path": "/fixture/queue-pilot", "method": "POST"}, &command)
+	bridge.fixture(t, map[string]any{"path": "/fixture/queue-pilot", "method": "POST", "scalar": scalar}, &command)
 	jobs, err := client.FetchJobsWithOptions(ctx, 1, true, 60, AgentlessFetchOptions{
 		CommandID: command.CommandID, CorrelationID: command.CorrelationID, CheckIDs: []int{command.CheckID},
 	})
@@ -117,7 +159,7 @@ func fetchSNMPPilotFixtureCommand(t *testing.T, ctx context.Context, bridge *adm
 
 func verifyCancelledSNMPPilotCycle(t *testing.T, ctx context.Context, bridge *adminSNMPBridge, client *AgentlessHubClient, requests *atomic.Int64) {
 	t.Helper()
-	command, job := fetchSNMPPilotFixtureCommand(t, ctx, bridge, client)
+	command, job := fetchSNMPPilotFixtureCommand(t, ctx, bridge, client, "uptime")
 	initialRequests := requests.Load()
 	probeCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -166,10 +208,11 @@ type snmpPilotFixtureReport struct {
 	EndpointID   int    `json:"endpoint_id"`
 	ExecutorID   int    `json:"executor_id"`
 	Version      string `json:"version"`
+	Scalar       string `json:"scalar"`
 }
 
 func validateSNMPPilotFixtureExport(t *testing.T, ctx context.Context, root string, bridge *adminSNMPBridge,
-	checkID int, start, end time.Time, expectedExit int,
+	checkID int, start, end time.Time, scalar string, expectedExit int,
 ) snmpPilotFixtureReport {
 	t.Helper()
 	from, until := start.Format(time.RFC3339), end.Format(time.RFC3339)
@@ -183,7 +226,7 @@ func validateSNMPPilotFixtureExport(t *testing.T, ctx context.Context, root stri
 	cmd := exec.CommandContext(ctx, "python3", filepath.Join(root, "scripts", "validate-snmp-availability-pilot.py"),
 		"--cliente-id", "1", "--ativo-id", "1", "--asset-check-id", strconv.Itoa(checkID), "--hub-agente-id", "1",
 		"--endpoint-id", strconv.Itoa(pilotFixtureEndpointID),
-		"--executor-id", "1", "--version", "v1", "--source-timezone", "America/Sao_Paulo",
+		"--executor-id", "1", "--version", "v1", "--scalar", scalar, "--source-timezone", "America/Sao_Paulo",
 		"--window-start", from, "--window-end", until, "--interval-sec", "2", "--tolerance-sec", "1")
 	cmd.Stdin = bytes.NewReader(receipts)
 	output, err := cmd.Output()

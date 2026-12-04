@@ -4,13 +4,49 @@ import (
 	"context"
 	"encoding/json"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/you/aiceberg_agent/internal/domain/entities"
 	"github.com/you/aiceberg_agent/internal/domain/monitoring"
 )
+
+func TestHTTPSCheckUsesHTTPAdapterAndRefusesPlainHTTP(t *testing.T) {
+	var hits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	job := entities.AgentlessJob{ClienteID: 3, AtivoID: 52, CheckID: 72, Tipo: "https",
+		Endpoint: &entities.AgentlessEndpoint{Tipo: "url", Endereco: server.URL}}
+	observation := RunJob(context.Background(), job)
+	if observation.Code != "invalid_url" || observation.ProbeReport == nil ||
+		observation.ProbeReport.Protocol != "http" || hits.Load() != 0 {
+		t.Fatalf("explicit HTTP did not fail closed for an HTTPS check: %+v", observation)
+	}
+	job.Endpoint = &entities.AgentlessEndpoint{Tipo: "fqdn", Endereco: "collector.example"}
+	if host, port, handled := ActiveProbeTarget(job); !handled || host != "collector.example" || port != 443 {
+		t.Fatalf("HTTPS target = %s:%d (handled=%t)", host, port, handled)
+	}
+	tlsServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, server.URL, http.StatusFound)
+	}))
+	defer tlsServer.Close()
+	transport := http.DefaultTransport
+	http.DefaultTransport = tlsServer.Client().Transport
+	defer func() { http.DefaultTransport = transport }()
+	job.Endpoint = &entities.AgentlessEndpoint{Tipo: "url", Endereco: tlsServer.URL}
+	observation = RunJob(context.Background(), job)
+	if observation.Status != "ok" || observation.ProbeReport == nil || observation.ProbeReport.Protocol != "http" ||
+		observation.Payload["status_code"] != http.StatusFound || hits.Load() != 0 {
+		t.Fatalf("HTTPS response or redirect handled incorrectly: %+v", observation)
+	}
+}
 
 func TestUnsupportedProbeReceiptDoesNotEchoProtocolOrPayload(t *testing.T) {
 	job := entities.AgentlessJob{ClienteID: 3, AtivoID: 52, CheckID: 72, Tipo: "private input", Config: map[string]any{"opaque": "private input"}}
@@ -49,6 +85,37 @@ func TestProbeFailureClassesFollowTheSelectedAdapter(t *testing.T) {
 			outcome, reason := probeOutcome(context.Background(), fixture.protocol, observation, nil)
 			if outcome != fixture.outcome || reason != fixture.reason {
 				t.Fatalf("got %s/%s, want %s/%s", outcome, reason, fixture.outcome, fixture.reason)
+			}
+		})
+	}
+}
+
+func TestRegisteredAdaptersUseTheSameCancellationReceipt(t *testing.T) {
+	protocols := []string{
+		"icmp", "tcp", "dns", "tls", "http", "snmp", "discovery",
+		"openmetrics", "jolokia", "postgresql", "mysql", "jmx",
+		"ipmi", "vcenter", "ssh", "telnet", "browser",
+	}
+	if len(protocols) != len(probeAdapters) {
+		t.Fatalf("receipt coverage: %d protocols for %d adapters", len(protocols), len(probeAdapters))
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, protocol := range append(protocols, "https", "discovery_assisted") {
+		t.Run(protocol, func(t *testing.T) {
+			job := entities.AgentlessJob{ClienteID: 2, AtivoID: 41, CheckID: 53, Tipo: protocol}
+			got := RunJob(ctx, job)
+			assertInterruptedProbe(t, got, "cancelled", "cancelled")
+			expectedProtocol := protocol
+			switch protocol {
+			case "https":
+				expectedProtocol = "http"
+			case "discovery_assisted":
+				expectedProtocol = "discovery"
+			}
+			scope := monitoring.Scope{ClientID: 2, AssetID: 41, CheckID: 53}
+			if err := got.ProbeReport.Validate(scope, expectedProtocol); err != nil {
+				t.Fatalf("receipt rejected by shared contract: %v", err)
 			}
 		})
 	}

@@ -7,24 +7,19 @@ import (
 	"github.com/you/aiceberg_agent/internal/domain/entities"
 )
 
-// ActiveProbeTarget exposes the effective destination of HTTP, TCP and TLS
-// probes to the HUB admission policy, including legacy check configuration.
+// ActiveProbeTarget exposes the effective destination when the adapter
+// resolves it differently from the HUB admission defaults.
 func ActiveProbeTarget(job entities.AgentlessJob) (host string, port int, handled bool) {
-	switch probeProtocol(job.Tipo) {
-	case "tcp":
-		return endpointHost(job), endpointPort(job, 0), true
-	case "tls":
-		return endpointHost(job), endpointPort(job, 443), true
-	case "http":
-		host, port := httpProbeTarget(job)
-		return host, port, true
-	default:
+	target := probeAdapters[probeProtocol(job.Tipo)].target
+	if target == nil {
 		return "", 0, false
 	}
+	host, port = target(job)
+	return host, port, true
 }
 
 func httpProbeTarget(job entities.AgentlessJob) (string, int) {
-	raw, err := buildHTTPURL(job, false)
+	raw, err := buildHTTPURL(job)
 	if err != nil {
 		return "", 0
 	}

@@ -7,10 +7,12 @@ import "github.com/you/aiceberg_agent/internal/domain/entities"
 // - Append não deve mutar a observação recebida.
 // - ReadBatch retorna até n itens, sem removê-los.
 // - Ack deve ser idempotente e ignorar IDs desconhecidos.
+// - HasPending verifica os IDs indicados sem remover observações.
 type AgentlessOutboxRepo interface {
 	Append(obs entities.AgentlessObservation) error
 	ReadBatch(n int) ([]entities.AgentlessObservation, error)
 	Ack(ids []string) error
+	HasPending(ids []string) (bool, error)
 	Len() (items int, bytes int64)
 }
 

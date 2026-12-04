@@ -135,6 +135,16 @@ func (b *batchOutbox) ReadBatch(int) ([]entities.AgentlessObservation, error) {
 }
 func (b *batchOutbox) Ack([]string) error { return nil }
 func (b *batchOutbox) Len() (int, int64)  { return len(b.observations), 0 }
+func (b *batchOutbox) HasPending(ids []string) (bool, error) {
+	for _, observation := range b.observations {
+		for _, id := range ids {
+			if observation.ID == id {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
 
 func TestAgentlessParallelRunPersistsEveryResult(t *testing.T) {
 	outbox := &batchOutbox{}

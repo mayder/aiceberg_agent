@@ -3,15 +3,15 @@ package agentless
 import (
 	"context"
 	"errors"
-	"net"
 	"strings"
 	"time"
 
 	"github.com/you/aiceberg_agent/internal/domain/entities"
 	"github.com/you/aiceberg_agent/internal/domain/monitoring"
+	"github.com/you/aiceberg_agent/internal/platform/agentless/internal/probe"
 )
 
-var errProbeBudget = errors.New("monitoring_probe_budget_exhausted")
+var errProbeBudget = probe.ErrBudget
 
 // Adapter output is independent of protocol-specific clients and wire formats.
 type probeSegment struct {
@@ -21,11 +21,14 @@ type probeSegment struct {
 
 type probeSegmentSink func(probeSegment)
 
+type probeTarget func(entities.AgentlessJob) (host string, port int)
+
 type probeAdapter struct {
 	collect       func(context.Context, entities.AgentlessJob, probeSegmentSink) Result
+	target        probeTarget
 	flushPartials func(entities.AgentlessJob) bool
 	cost          func(entities.AgentlessJob) int
-	failures      map[string]probeClassification
+	failures      map[string]probe.Failure
 }
 
 type SNMPCredentialResolver func(context.Context, entities.AgentlessJob) (*entities.AgentlessSnmpProfile, error)
@@ -36,24 +39,6 @@ func ObservationCost(job entities.AgentlessJob) int {
 		return cost(job)
 	}
 	return 1
-}
-
-func snmpObservationCost(job entities.AgentlessJob) int {
-	if job.SNMP == nil ||
-		job.Config["snmp_basic_probe"] == true || !shouldFlushSNMPPartials(job) || endpointHost(job) == "" {
-		return 1
-	}
-	plan := buildSNMPPlan(job, "")
-	cost := 1
-	for _, name := range plan.Groups {
-		if _, supported := snmpGroupDefs[name]; supported {
-			cost++
-		}
-	}
-	if len(plan.CustomGet)+len(plan.CustomWalk) > 0 {
-		cost++
-	}
-	return cost
 }
 
 func RunJob(ctx context.Context, job entities.AgentlessJob) entities.AgentlessObservation {
@@ -102,7 +87,10 @@ func RunJobWithCredentials(ctx context.Context, job entities.AgentlessJob, onPar
 
 func probeProtocol(kind string) string {
 	protocol := strings.ToLower(kind)
-	if protocol == "discovery_assisted" {
+	switch protocol {
+	case "https":
+		return "http"
+	case "discovery_assisted":
 		return "discovery"
 	}
 	return protocol
@@ -223,28 +211,5 @@ func withProbeReport(ctx context.Context, job entities.AgentlessJob, obs entitie
 }
 
 func probeOutcome(ctx context.Context, protocol string, obs entities.AgentlessObservation, failure error) (string, string) {
-	var networkError net.Error
-	switch {
-	case obs.Code == "unknown_type":
-		return "unsupported", "protocol"
-	case obs.IsPartial:
-		return "partial", "segment"
-	case obs.Status == "ok":
-		return "ok", "none"
-	case errors.Is(ctx.Err(), context.Canceled) || errors.Is(failure, context.Canceled):
-		return "cancelled", "cancelled"
-	case errors.Is(context.Cause(ctx), errProbeBudget):
-		return "timeout", "budget"
-	case errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(failure, context.DeadlineExceeded),
-		errors.As(failure, &networkError) && networkError.Timeout():
-		return "timeout", "deadline"
-	}
-	switch obs.Code {
-	case "invalid_probe_policy", "missing_endpoint", "snmp_credential_unavailable":
-		return "failed", "configuration"
-	}
-	if class, known := probeAdapters[protocol].failures[obs.Code]; known {
-		return class.outcome, class.reason
-	}
-	return "failed", "execution"
+	return probe.Outcome(ctx, obs.Status, obs.Code, obs.IsPartial, failure, probeAdapters[protocol].failures[obs.Code])
 }

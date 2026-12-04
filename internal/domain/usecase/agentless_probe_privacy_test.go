@@ -54,11 +54,11 @@ func TestAgentlessHTTPKeepsRawEndpointAndStatusOutOfDebugAndOutbox(t *testing.T)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	var appendMu sync.Mutex
-	if _, err := hub.runJob(ctx, job, &appendMu); err != nil {
+	if _, err := hub.runJob(ctx, job, &appendMu, nil); err != nil {
 		t.Fatal(err)
 	}
 	server.Close()
-	if _, err := hub.runJob(ctx, job, &appendMu); err != nil {
+	if _, err := hub.runJob(ctx, job, &appendMu, nil); err != nil {
 		t.Fatal(err)
 	}
 	assertPrivateHTTPObservations(t, store, private)

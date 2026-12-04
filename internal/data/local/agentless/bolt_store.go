@@ -139,6 +139,21 @@ func (b *BoltStore) Peek(n int) ([]entities.AgentlessObservation, error) {
 	return out, err
 }
 
+func (b *BoltStore) HasPending(ids []string) (bool, error) {
+	pending := false
+	err := b.db.View(func(tx *bolt.Tx) error {
+		bucket := tx.Bucket(b.bucket)
+		for _, id := range ids {
+			if bucket.Get([]byte(id)) != nil {
+				pending = true
+				break
+			}
+		}
+		return nil
+	})
+	return pending, err
+}
+
 func (b *BoltStore) Delete(ids []string) error {
 	if len(ids) == 0 {
 		return nil

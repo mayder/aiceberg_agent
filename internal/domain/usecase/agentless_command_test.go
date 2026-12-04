@@ -80,6 +80,18 @@ func TestCollectCommandDoesNotEnterRoutineTargetsOrDisk(t *testing.T) {
 }
 
 func TestCollectCommandRetriesQueuedObservationWithoutCollectingAgain(t *testing.T) {
+	for _, candidate := range []struct{ name, response string }{
+		{"service_error", `{"status":"ok","saved":0,"failed":1,"failure_class":"service"}`},
+		{"incomplete_acknowledgement", `{"status":"ok","saved":`},
+	} {
+		t.Run(candidate.name, func(t *testing.T) {
+			verifyCommandDeliveryRetry(t, candidate.response)
+		})
+	}
+}
+
+func verifyCommandDeliveryRetry(t *testing.T, firstResponse string) {
+	t.Helper()
 	var pulls, deliveries atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		switch req.URL.Path {
@@ -88,7 +100,7 @@ func TestCollectCommandRetriesQueuedObservationWithoutCollectingAgain(t *testing
 			_, _ = w.Write([]byte(`{"status":"ok","jobs":[{"check_id":72,"tipo":"fixture","command_id":"manual-now"}]}`))
 		case "/v1/hub-agentless/observations":
 			if deliveries.Add(1) == 1 {
-				_, _ = w.Write([]byte(`{"status":"ok","saved":0,"failed":1,"failure_class":"service"}`))
+				_, _ = w.Write([]byte(firstResponse))
 			} else {
 				_, _ = w.Write([]byte(`{"status":"ok","saved":1}`))
 			}
@@ -114,4 +126,77 @@ func TestCollectCommandRetriesQueuedObservationWithoutCollectingAgain(t *testing
 	if queued, _ := outbox.Peek(1); len(queued) != 0 || pulls.Load() != 1 || deliveries.Load() != 2 {
 		t.Fatal("the retry did not drain exactly one observation from a single collection")
 	}
+}
+
+func TestCollectCommandTracksItsOwnReceiptAcrossFlushBatches(t *testing.T) {
+	for _, tc := range []struct {
+		name, routinePrefix string
+		wantPending         bool
+	}{
+		{"earlier_routine_rejected", "a", true},
+		{"later_routine_rejected", "z", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, err := local.NewBoltStore(filepath.Join(t.TempDir(), "command.db"), 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer store.Close()
+			if err := store.Push(entities.AgentlessObservation{ID: tc.routinePrefix + "-routine", CheckID: 17}); err != nil {
+				t.Fatal(err)
+			}
+			server, accepted := commandReceiptServer(t)
+			defer server.Close()
+			cfg := config.Config{APIBaseURL: server.URL, AgentlessFlushBatch: 1}
+			hub := NewAgentlessHub(cfg, testLogger{}, remote.NewAgentlessHubClient(cfg), repositories.NewAgentlessOutboxRepository(store), nil, nil)
+			err = hub.CollectCommand(context.Background(), AgentlessCommandRequest{CommandID: "manual-now", CheckIDs: []int{72}})
+			var pending *AgentlessPendingDeliveryError
+			if tc.wantPending && !errors.As(err, &pending) || !tc.wantPending && err != nil {
+				t.Fatalf("unexpected result for the command's own receipt: %v", err)
+			}
+			if accepted.Load() == tc.wantPending {
+				t.Fatal("command status did not match receipt delivery")
+			}
+			queued, err := store.Peek(2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var commandStillQueued bool
+			for _, observation := range queued {
+				commandStillQueued = commandStillQueued || observation.CommandID == "manual-now"
+			}
+			if commandStillQueued != tc.wantPending {
+				t.Fatal("command status did not match the retained outbox record")
+			}
+		})
+	}
+}
+
+func commandReceiptServer(t *testing.T) (*httptest.Server, *atomic.Bool) {
+	t.Helper()
+	var accepted atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		if request.URL.Path == "/v1/hub-agentless/jobs" {
+			_, _ = w.Write([]byte(`{"status":"ok","jobs":[{"check_id":72,"tipo":"fixture","command_id":"manual-now"}]}`))
+			return
+		}
+		var batch struct {
+			Observations []struct {
+				CheckID int `json:"check_id"`
+			} `json:"observations"`
+		}
+		if err := json.NewDecoder(request.Body).Decode(&batch); err != nil || len(batch.Observations) != 1 {
+			t.Error("expected a single observation in each delivery")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if batch.Observations[0].CheckID == 72 {
+			accepted.Store(true)
+		} else {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			return
+		}
+		_, _ = w.Write([]byte(`{"status":"ok","saved":1}`))
+	}))
+	return server, &accepted
 }

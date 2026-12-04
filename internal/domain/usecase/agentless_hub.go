@@ -3,7 +3,6 @@ package usecase
 import (
 	"context"
 	"errors"
-	"net"
 	"strings"
 	"sync"
 	"time"
@@ -30,6 +29,7 @@ type AgentlessHub struct {
 	runSlot         chan struct{}
 	probeAdmission  *agentlessProbeAdmission
 	targets         []entities.AgentlessJob
+	targetsExpireAt time.Time
 }
 
 type AgentlessSettings struct {
@@ -57,7 +57,7 @@ type AgentlessTargetsStore interface {
 func NewAgentlessHub(cfg config.Config, log logger.Logger, client *remote.AgentlessHubClient, outbox ports.AgentlessOutboxRepo, settings func() AgentlessSettings, store AgentlessTargetsStore) *AgentlessHub {
 	uc := &AgentlessHub{cfg: cfg, log: log, client: client, outbox: outbox, settings: settings, store: store, runSlot: make(chan struct{}, 1),
 		probeAdmission: newAgentlessProbeAdmission()}
-	if store != nil {
+	if store != nil && !cfg.AgentlessRespectDueAt {
 		if jobs, err := store.Load(); err == nil && len(jobs) > 0 {
 			// Previous versions persisted manual commands with routine targets.
 			for _, job := range jobs {
@@ -78,14 +78,29 @@ func (uc *AgentlessHub) PollAndRun(ctx context.Context) error {
 		return err
 	}
 	defer uc.releaseRun()
-	headroom, empty, err := uc.agentlessHeadroom()
+	headroom, pending, err := uc.OutboxAdmissionSnapshot()
 	if err != nil {
 		return err
 	}
 	if !uc.getSettings().Enabled || headroom == 0 {
 		return nil
 	}
-	return uc.runJobs(ctx, uc.targetsSnapshot(), agentlessBatchPolicy{limit: headroom, outboxEmpty: empty})
+	policy := agentlessBatchPolicy{limit: headroom, outboxEmpty: pending == 0}
+	if !uc.cfg.AgentlessRespectDueAt {
+		return uc.runJobs(ctx, uc.targetsSnapshot(), policy)
+	}
+	jobs, expiresAt := uc.takeFreshTargets(time.Now())
+	if len(jobs) == 0 {
+		return nil
+	}
+	leaseCtx, cancel := context.WithDeadline(ctx, expiresAt)
+	defer cancel()
+	err = uc.runJobs(leaseCtx, jobs, policy)
+	if err == context.DeadlineExceeded && leaseCtx.Err() == context.DeadlineExceeded && ctx.Err() == nil {
+		// Expiration removes the remaining work from this batch. A new poll can lease it again.
+		return nil
+	}
+	return err
 }
 
 func (uc *AgentlessHub) runJobs(ctx context.Context, jobs []entities.AgentlessJob, policy agentlessBatchPolicy) error {
@@ -96,7 +111,7 @@ func (uc *AgentlessHub) runJobs(ctx context.Context, jobs []entities.AgentlessJo
 	policy.workers = agentlessBatchWorkers
 	policy.admission = uc.probeAdmission
 	stats, err := runAgentlessBatch(ctx, jobs, policy, func(jobCtx context.Context, job entities.AgentlessJob) (agentlessProbeOutcome, error) {
-		return uc.runJob(jobCtx, job, &appendMu)
+		return uc.runJob(jobCtx, job, &appendMu, policy.onQueued)
 	})
 	if err != nil {
 		return err
@@ -108,7 +123,7 @@ func (uc *AgentlessHub) runJobs(ctx context.Context, jobs []entities.AgentlessJo
 	return nil
 }
 
-func (uc *AgentlessHub) runJob(ctx context.Context, job entities.AgentlessJob, appendMu *sync.Mutex) (agentlessProbeOutcome, error) {
+func (uc *AgentlessHub) runJob(ctx context.Context, job entities.AgentlessJob, appendMu *sync.Mutex, onQueued func(string)) (agentlessProbeOutcome, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	if uc.cfg.AgentlessDebug {
@@ -121,6 +136,9 @@ func (uc *AgentlessHub) runJob(ctx context.Context, job entities.AgentlessJob, a
 		}
 		appendMu.Lock()
 		err := uc.outbox.Append(obs)
+		if err == nil && onQueued != nil {
+			onQueued(obs.ID)
+		}
 		appendMu.Unlock()
 		if err != nil {
 			persistenceErr = err
@@ -174,14 +192,25 @@ func (uc *AgentlessHub) CollectCommand(ctx context.Context, req AgentlessCommand
 	if !uc.getSettings().Enabled {
 		return errors.New("agentless collection disabled")
 	}
-	if err := uc.runCommand(ctx, opts); err != nil {
+	var observationIDs []string
+	if err := uc.runCommand(ctx, opts, func(id string) { observationIDs = append(observationIDs, id) }); err != nil {
 		return err
 	}
-	err := uc.Flush(ctx)
-	if agentlessDeliveryRetryable(err) {
+	if len(observationIDs) == 0 {
+		return errors.New("agentless command did not enqueue an observation")
+	}
+	flushErr := uc.Flush(ctx)
+	pending, err := uc.outbox.HasPending(observationIDs)
+	if err != nil {
 		return &AgentlessPendingDeliveryError{cause: err}
 	}
-	return err
+	if !pending {
+		return nil
+	}
+	if flushErr == nil {
+		flushErr = errors.New("agentless command observation remains in outbox")
+	}
+	return &AgentlessPendingDeliveryError{cause: flushErr}
 }
 
 // AgentlessPendingDeliveryError leaves a collected observation available for outbox retry.
@@ -192,16 +221,7 @@ func (e *AgentlessPendingDeliveryError) Unwrap() error { return e.cause }
 
 var ErrAgentlessOutboxBusy = errors.New("agentless outbox admission limit reached")
 
-func agentlessDeliveryRetryable(err error) bool {
-	var delivery *remote.AgentlessDeliveryError
-	if errors.As(err, &delivery) {
-		return !delivery.PayloadRejected && (delivery.HTTPStatus == 0 || delivery.HTTPStatus == 429 || delivery.HTTPStatus >= 500)
-	}
-	var network net.Error
-	return errors.As(err, &network)
-}
-
-func (uc *AgentlessHub) runCommand(ctx context.Context, opts remote.AgentlessFetchOptions) error {
+func (uc *AgentlessHub) runCommand(ctx context.Context, opts remote.AgentlessFetchOptions, onQueued func(string)) error {
 	if err := uc.acquireRun(ctx); err != nil {
 		return err
 	}
@@ -210,7 +230,7 @@ func (uc *AgentlessHub) runCommand(ctx context.Context, opts remote.AgentlessFet
 	if !st.Enabled {
 		return errors.New("agentless collection disabled")
 	}
-	headroom, _, err := uc.agentlessHeadroom()
+	headroom, _, err := uc.OutboxAdmissionSnapshot()
 	if err != nil {
 		return err
 	}
@@ -225,7 +245,7 @@ func (uc *AgentlessHub) runCommand(ctx context.Context, opts remote.AgentlessFet
 	if len(jobs) == 0 {
 		return errors.New("no eligible agentless job for command")
 	}
-	headroom, empty, err := uc.agentlessHeadroom()
+	headroom, pending, err := uc.OutboxAdmissionSnapshot()
 	if err != nil {
 		return err
 	}
@@ -233,10 +253,10 @@ func (uc *AgentlessHub) runCommand(ctx context.Context, opts remote.AgentlessFet
 	for _, job := range jobs {
 		cost += agentless.ObservationCost(job)
 	}
-	if cost > headroom && (!empty || len(jobs) != 1) {
+	if cost > headroom && (pending != 0 || len(jobs) != 1) {
 		return ErrAgentlessOutboxBusy
 	}
-	return uc.runJobs(ctx, jobs, agentlessBatchPolicy{limit: headroom, outboxEmpty: empty, manual: true})
+	return uc.runJobs(ctx, jobs, agentlessBatchPolicy{limit: headroom, outboxEmpty: pending == 0, manual: true, onQueued: onQueued})
 }
 
 func commandJobs(jobs []entities.AgentlessJob, opts remote.AgentlessFetchOptions) []entities.AgentlessJob {
@@ -274,11 +294,18 @@ func (uc *AgentlessHub) acquireRun(ctx context.Context) error {
 func (uc *AgentlessHub) releaseRun() { <-uc.runSlot }
 
 func (uc *AgentlessHub) SyncTargets(ctx context.Context) error {
+	if uc.cfg.AgentlessRespectDueAt {
+		if err := uc.acquireRun(ctx); err != nil {
+			return err
+		}
+		defer uc.releaseRun()
+		uc.setTargets(nil)
+	}
 	st := uc.getSettings()
 	if !st.Enabled {
 		return nil
 	}
-	headroom, _, err := uc.agentlessHeadroom()
+	headroom, _, err := uc.OutboxAdmissionSnapshot()
 	if err != nil {
 		return err
 	}
@@ -288,9 +315,19 @@ func (uc *AgentlessHub) SyncTargets(ctx context.Context) error {
 		return nil
 	}
 	st.JobsLimit = min(uc.agentlessJobsLimit(st), headroom)
+	requestedAt := time.Now()
 	jobs, err := uc.fetchJobs(ctx, st, remote.AgentlessFetchOptions{})
 	if err != nil {
 		return err
+	}
+	if uc.cfg.AgentlessRespectDueAt {
+		// The servers clamp the requested lock to 10–600 seconds. Start the
+		// local window at the request to account for transport latency.
+		lease := time.Duration(max(10, min(600, uc.jobLockSeconds(st)))) * time.Second
+		uc.mu.Lock()
+		uc.targets, uc.targetsExpireAt = jobs, requestedAt.Add(lease)
+		uc.mu.Unlock()
+		return nil
 	}
 	uc.setTargets(jobs)
 	if uc.store != nil {
@@ -301,21 +338,20 @@ func (uc *AgentlessHub) SyncTargets(ctx context.Context) error {
 	return nil
 }
 
-func (uc *AgentlessHub) agentlessHeadroom() (int, bool, error) {
+// OutboxAdmissionSnapshot reports current pending observations and the limit used for admission.
+func (uc *AgentlessHub) OutboxAdmissionSnapshot() (headroom, pending int, err error) {
 	countLimit := agentlessFlushBatches * uc.flushBatchSize()
-	var pending int
 	byteSlots := int64(countLimit)
 	if admission, ok := uc.outbox.(ports.AgentlessOutboxAdmission); ok {
-		var err error
 		pending, byteSlots, err = admission.AdmissionState()
 		if err != nil {
-			return 0, false, err
+			return 0, 0, err
 		}
 	} else {
 		pending, _ = uc.outbox.Len()
 	}
 	countSlots := max(0, countLimit-pending)
-	return int(min(int64(countSlots), byteSlots)), pending == 0, nil
+	return int(min(int64(countSlots), byteSlots)), pending, nil
 }
 
 func (uc *AgentlessHub) agentlessJobsLimit(st AgentlessSettings) int {
@@ -328,8 +364,7 @@ func (uc *AgentlessHub) agentlessJobsLimit(st AgentlessSettings) int {
 	return 50
 }
 
-func (uc *AgentlessHub) fetchJobs(ctx context.Context, st AgentlessSettings, opts remote.AgentlessFetchOptions) ([]entities.AgentlessJob, error) {
-	limit := uc.agentlessJobsLimit(st)
+func (uc *AgentlessHub) jobLockSeconds(st AgentlessSettings) int {
 	lockSec := st.LockSec
 	if lockSec <= 0 {
 		lockSec = uc.cfg.AgentlessLockSec
@@ -337,6 +372,12 @@ func (uc *AgentlessHub) fetchJobs(ctx context.Context, st AgentlessSettings, opt
 			lockSec = 60
 		}
 	}
+	return lockSec
+}
+
+func (uc *AgentlessHub) fetchJobs(ctx context.Context, st AgentlessSettings, opts remote.AgentlessFetchOptions) ([]entities.AgentlessJob, error) {
+	limit := uc.agentlessJobsLimit(st)
+	lockSec := uc.jobLockSeconds(st)
 	jobs, err := uc.client.FetchJobsWithOptions(ctx, limit, true, lockSec, opts)
 	if err != nil {
 		uc.log.Error(logger.KV("agentless jobs failed",
@@ -371,6 +412,18 @@ func (uc *AgentlessHub) setTargets(jobs []entities.AgentlessJob) {
 	uc.mu.Lock()
 	defer uc.mu.Unlock()
 	uc.targets = jobs
+	uc.targetsExpireAt = time.Time{}
+}
+
+func (uc *AgentlessHub) takeFreshTargets(now time.Time) ([]entities.AgentlessJob, time.Time) {
+	uc.mu.Lock()
+	defer uc.mu.Unlock()
+	jobs, expiresAt := uc.targets, uc.targetsExpireAt
+	uc.targets, uc.targetsExpireAt = nil, time.Time{}
+	if !now.Before(expiresAt) {
+		return nil, time.Time{}
+	}
+	return jobs, expiresAt
 }
 
 func (uc *AgentlessHub) targetsSnapshot() []entities.AgentlessJob {

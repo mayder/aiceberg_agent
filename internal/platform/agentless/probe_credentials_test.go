@@ -23,7 +23,7 @@ func TestSNMPProbeUsesReferencedCredentialOnlyDuringExecution(t *testing.T) {
 	job.CommandID = "fixture-diagnostic"
 	job.SNMP.Version = "v1"
 	done := make(chan error, 1)
-	go func() { done <- serveBasicFixture(conn, "", false) }()
+	go func() { done <- serveBasicFixture(conn, "", false, nil) }()
 	observation := RunJobWithCredentials(context.Background(), job, nil, func(ctx context.Context, scoped entities.AgentlessJob) (*entities.AgentlessSnmpProfile, error) {
 		deadline, ok := ctx.Deadline()
 		if !ok || time.Until(deadline) > 2*time.Second || scoped.ProbePolicy.CredentialRef != "snmp_profile:41" ||

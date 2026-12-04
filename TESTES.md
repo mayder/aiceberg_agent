@@ -720,6 +720,15 @@ Evidência 2026-06-20:
 
 ## Agentless — capacidade e OIDs (16/09/2026)
 
+`TestAgentlessOutboxRuntimeEvidenceUsesAdmissionWithoutConsumingData` abre
+uma fila Bolt descartável e verifica que o diagnóstico lê a contagem e a
+folga de admissão, preserva o item, sinaliza fila fechada e omite a seção
+quando o coletor está ausente.
+
+`TestAgentlessHubClientOnlyRequestsStrictDueTimeForOptedInRoutine`
+verifica o parâmetro HTTP de vencimento para a coleta de rotina e
+preserva a consulta padrão, o comando manual e a seleção explícita.
+
 - `go test -race ./internal/domain/usecase ./internal/platform/agentless`: testes focados de paralelismo limitado, não sobreposição por endereço, cancelamento, propagação de falha, persistência de 100 resultados, drenagem limitada, falha HTTP sem ACK e fila preservada. Teste de GET cobre resposta com e sem ponto inicial e OID configurado com ponto.
 - `./check.sh`: lint, vet, testes e self-tests oficiais; executar novamente no repositório de integração antes do commit. Primeira rodada na cópia isolada falhou por expectativa int64 num payload normalizado para float64; expectativa corrigida e reteste aprovado.
 - Benchmark sintético: `go test ./internal/domain/usecase -run '^$' -bench BenchmarkAgentlessBatch -benchtime=3x -count=1`; 64 destinos com espera simulada de 5ms: 356,5ms por lote sequencial e 44,4ms com oito workers na amostra local. Não representa vazão de produção nem gate de capacidade do HUB.
@@ -857,6 +866,11 @@ e rollback: Web docs/operations/snmp-v1-sensor-pilot.md; preservar config/outbox
 Revisão rc.4: TestBasicProbeRealUDPRejectsMismatchedCommunityAndZeroRequestID
 verifica datagrama recebido sem qualificação de resposta quando community ou
 requestID divergem. Não registra community de requisição/resposta no relatório.
+
+`TestBasicProbeRealUDPRejectsExtraBindingsAndUnexpectedErrorIndex` cobre
+resposta SNMPv1 com OID duplicado, OID adicional e índice de erro sem
+erro de PDU. Os três cenários preservam a contagem de datagramas,
+terminam em `invalid_response` e não qualificam a disponibilidade.
 
 ## Diagnóstico relay —20/11/2026
 
@@ -1289,6 +1303,15 @@ circuito após três falhas e a saudável mantém quatro coletas. URLs HTTP
 equivalentes compartilham a cadência por host, com circuitos separados
 por porta.
 
+`TestHTTPSCheckUsesHTTPAdapterAndRefusesPlainHTTP` confirma a porta
+efetiva 443, a recusa de URL HTTP explícita e uma resposta HTTPS real
+de loopback sem seguir o redirecionamento para HTTP. O recibo usa `http`.
+
+`TestStrictAgentlessRoutineDoesNotReuseAuthorizations` comprova que um
+HUB com cadência estrita faz uma única coleta HTTP por lote autorizado,
+ignora o cache antigo na inicialização e descarta lotes após falha de
+busca ou expiração. O único recibo coletado continua no outbox.
+
 O teste `TestCollectCommandDoesNotEnterRoutineTargetsOrDisk` usa uma API
 de loopback com jobs de rotina, comando anterior, correlação divergente,
 check fora do escopo e job duplicado. Somente o job ligado ao comando
@@ -1312,6 +1335,12 @@ O ensaio força falha na gravação do recibo Web e confirma o rollback.
 passa pelo comando manual e pela descarga normal do outbox. Confere
 erro transitório identificado, uma única coleta e duas tentativas de
 entrega da mesma observação.
+
+`TestCollectCommandTracksItsOwnReceiptAcrossFlushBatches` usa Bolt e
+uma observação da rotina recusada antes ou depois da entrega manual.
+O comando fica pendente apenas enquanto seu próprio recibo permanece
+na fila. A recusa posterior da rotina mantém a confirmação do comando
+manual que já foi entregue.
 
 `go test -race ./internal/domain/usecase -run 'Agentless|CollectCommand'`
 cobre concorrência, serialização entre aliases do destino, alternância de
@@ -1725,28 +1754,6 @@ conforme o opt-in local.
 
 ### Inventário de imagens containerd por namespace
 
-Em Linux arm64, as fixtures exercitam tarefas ativas e paradas,
-duas instalações do mesmo manifesto, digest de conteúdo alterado,
-índice multiplataforma, tags mutáveis, listagem truncada e concordância
-do namespace local com o vínculo autorizado. O limite de saída foi
-verificado pelo mesmo caminho `io.Copy` usado pelos subprocessos Go.
-O transporte pelo HUB é exercitado separadamente com um manifesto
-sintético persistido pelo Web.
-
-`TestContainerdSecurityInventoryNative` passou em Linux arm64 com
-containerd e ctr `1.6.20~ds1-1+deb12u3`. O daemon isolado importou
-uma imagem OCI local e iniciou uma tarefa com a referência fixada por
-digest. O teste leu uma instalação ativa no namespace
-`aiceberg-inventory-fixture`, com arquitetura arm64 e manifesto
-`sha256:9f53b1a32f3b4bdb45915035d269192220707d7072e6e957464a17b78a60ab31`.
-A coleta levou 0,02 s no laboratório. O daemon e a tarefa foram
-descartados ao final. A capacidade sustentada ainda exige medição no
-piloto.
-
-A coleta dpkg também confere a identidade do pacote-fonte. O teste
-controlado preserva a versão nativa de recompilação binária sem
-associá-la ao EVR da fonte. O ensaio Debian nativo valida a associação
-de libc6 a glibc quando dpkg prova igualdade textual da versão.
 `TestConfiguredInventoryTasksRejectAmbiguousOrInvalidScopes` e
 `TestContainerdInventorySocketExchangesOnlyAuthorizedCaptures` passaram
 em Linux arm64. Os testes conferem a configuração local de tarefas dpkg e
@@ -1770,3 +1777,26 @@ proxy Docker verificou HTTP 403 para uma requisição que declara corpo,
 sem depender do momento em que o soquete é fechado. Para os arquivos
 específicos do auxiliar containerd, `go vet` também passou com alvo
 Linux arm64.
+
+Em Linux arm64, as fixtures exercitam tarefas ativas e paradas,
+duas instalações do mesmo manifesto, digest de conteúdo alterado,
+índice multiplataforma, tags mutáveis, listagem truncada e concordância
+do namespace local com o vínculo autorizado. O limite de saída foi
+verificado pelo mesmo caminho `io.Copy` usado pelos subprocessos Go.
+O transporte pelo HUB é exercitado separadamente com um manifesto
+sintético persistido pelo Web.
+
+`TestContainerdSecurityInventoryNative` passou em Linux arm64 com
+containerd e ctr `1.6.20~ds1-1+deb12u3`. O daemon isolado importou
+uma imagem OCI local e iniciou uma tarefa com a referência fixada por
+digest. O teste leu uma instalação ativa no namespace
+`aiceberg-inventory-fixture`, com arquitetura arm64 e manifesto
+`sha256:9f53b1a32f3b4bdb45915035d269192220707d7072e6e957464a17b78a60ab31`.
+A coleta levou 0,02 s no laboratório. O daemon e a tarefa foram
+descartados ao final. A capacidade sustentada ainda exige medição no
+piloto.
+
+A coleta dpkg também confere a identidade do pacote-fonte. O teste
+controlado preserva a versão nativa de recompilação binária sem
+associá-la ao EVR da fonte. O ensaio Debian nativo valida a associação
+de libc6 a glibc quando dpkg prova igualdade textual da versão.

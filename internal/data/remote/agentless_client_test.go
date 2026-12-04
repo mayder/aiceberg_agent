@@ -3,9 +3,11 @@ package remote
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -63,6 +65,76 @@ func TestAgentlessHubClientFetchJobsWithCommandOptions(t *testing.T) {
 	}
 	if len(jobs) != 1 || jobs[0].CommandID != "cmd-agentless" || jobs[0].CorrelationID != "corr-agentless" {
 		t.Fatalf("jobs decodificados sem refs: %#v", jobs)
+	}
+}
+
+func TestAgentlessHubClientOnlyRequestsStrictDueTimeForOptedInRoutine(t *testing.T) {
+	tests := []struct {
+		name     string
+		strict   bool
+		options  AgentlessFetchOptions
+		expected string
+	}{
+		{name: "legacy routine"},
+		{name: "strict routine", strict: true, expected: "0"},
+		{name: "manual command", strict: true, options: AgentlessFetchOptions{CommandID: "manual", CheckIDs: []int{5}}},
+		{name: "explicit checks", strict: true, options: AgentlessFetchOptions{CheckIDs: []int{5}}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			query := make(chan url.Values, 1)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				query <- r.URL.Query()
+				_, _ = w.Write([]byte(`{"status":"ok","count":0,"jobs":[]}`))
+			}))
+			defer server.Close()
+			cfg := agentlessIdentityTestConfig(server.URL)
+			cfg.AgentlessRespectDueAt = test.strict
+			client := NewAgentlessHubClient(cfg)
+			if _, err := client.FetchJobsWithOptions(context.Background(), 5, true, 60, test.options); err != nil {
+				t.Fatal(err)
+			}
+			if got := (<-query).Get("due_grace_sec"); got != test.expected {
+				t.Fatalf("due_grace_sec = %q, want %q", got, test.expected)
+			}
+		})
+	}
+}
+
+func TestAgentlessHubClientReportsSafeBlockForTheRequestedCommand(t *testing.T) {
+	for _, tc := range []struct {
+		name, requested, correlation, code, expected string
+		checkID                                      int
+	}{
+		{"known reason", "cmd", "corr", "diagnostic_probe_not_dispatchable", "diagnostic_probe_not_dispatchable", 17},
+		{"redacts unknown reason", "cmd", "corr", "private server detail", "agentless_job_blocked", 17},
+		{"different check", "cmd", "corr", "snmp_binding_scope_invalid", "", 18},
+		{"different correlation", "cmd", "another", "snmp_binding_scope_invalid", "", 17},
+		{"routine pull", "", "corr", "snmp_binding_scope_invalid", "", 17},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"status": "ok", "correlation_id": tc.correlation,
+					"blocked_checks": []agentlessBlockedCheck{{CheckID: tc.checkID, Code: tc.code}},
+				})
+			}))
+			defer srv.Close()
+			client := NewAgentlessHubClient(agentlessIdentityTestConfig(srv.URL))
+			_, err := client.FetchJobsWithOptions(context.Background(), 1, true, 60, AgentlessFetchOptions{
+				CommandID: tc.requested, CorrelationID: "corr", CheckIDs: []int{17},
+			})
+			if tc.expected == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			var blocked *AgentlessCommandBlockedError
+			if !errors.As(err, &blocked) || blocked.Error() != tc.expected {
+				t.Fatalf("unexpected block: %v", err)
+			}
+		})
 	}
 }
 
@@ -143,6 +215,46 @@ func agentlessIdentityTestConfig(apiBaseURL string) config.Config {
 		Agent:         config.AgentCfg{Token: "test-token"},
 		AgentClientID: 7,
 		AgentID:       42,
+	}
+}
+
+func TestAgentlessHubClientUsesStableObservationKeyOnRetry(t *testing.T) {
+	keys := make(chan []string, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Observations []struct {
+				Key string `json:"dedupe_key"`
+			} `json:"observations"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Observations) != 3 {
+			t.Errorf("invalid delivery: %v", err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		keys <- []string{body.Observations[0].Key, body.Observations[1].Key, body.Observations[2].Key}
+		_, _ = w.Write([]byte(`{"status":"ok","saved":3}`))
+	}))
+	defer server.Close()
+	client := NewAgentlessHubClient(agentlessIdentityTestConfig(server.URL))
+	batch := []entities.AgentlessObservation{
+		{ID: "fixture-one", CheckID: 77, Status: "ok"},
+		{ID: "fixture-two", CheckID: 77, Status: "ok"},
+		{ID: "fixture-three", CheckID: 77, Status: "ok", DedupeKey: "existing-segment-key"},
+	}
+	for range 2 {
+		if err := client.SendObservations(context.Background(), batch); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, second := <-keys, <-keys
+	if !strings.HasPrefix(first[0], "check:77|observation:") || !strings.HasPrefix(first[1], "check:77|observation:") ||
+		first[0] == first[1] || first[2] != "existing-segment-key" {
+		t.Fatalf("unexpected delivery keys: %v", first)
+	}
+	for i := range first {
+		if first[i] != second[i] {
+			t.Fatal("retry changed an observation identity")
+		}
 	}
 }
 

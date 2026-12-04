@@ -16,6 +16,7 @@ type agentlessBatchPolicy struct {
 	admission   *agentlessProbeAdmission
 	manual      bool
 	outboxEmpty bool
+	onQueued    func(string)
 }
 
 type agentlessBatchResult struct {

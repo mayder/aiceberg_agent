@@ -19,7 +19,7 @@ func TestBasicProbeRealUDPWireEvidence(t *testing.T) {
 			}
 			defer conn.Close()
 			done := make(chan error, 1)
-			go func() { done <- serveBasicFixture(conn, "", false) }()
+			go func() { done <- serveBasicFixture(conn, "", false, nil) }()
 			job := newSNMPJob()
 			job.Endpoint.Endereco = "127.0.0.1"
 			job.SNMP.Version, job.SNMP.Port, job.SNMP.Community = version, conn.LocalAddr().(*net.UDPAddr).Port, "fixture-basic-private"
@@ -45,7 +45,7 @@ func TestBasicProbeRealUDPWireEvidence(t *testing.T) {
 	}
 }
 
-func serveBasicFixture(conn net.PacketConn, replyCommunity string, zeroID bool) error {
+func serveBasicFixture(conn net.PacketConn, replyCommunity string, zeroID bool, changeReply func(*gosnmp.SnmpPacket)) error {
 	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 	buffer := make([]byte, 2048)
 	n, peer, err := conn.ReadFrom(buffer)
@@ -68,12 +68,57 @@ func serveBasicFixture(conn net.PacketConn, replyCommunity string, zeroID bool) 
 	if zeroID {
 		response.RequestID = 0
 	}
+	if changeReply != nil {
+		changeReply(response)
+	}
 	encoded, err := response.MarshalMsg()
 	if err != nil {
 		return err
 	}
 	_, err = conn.WriteTo(encoded, peer)
 	return err
+}
+
+func TestBasicProbeRealUDPRejectsExtraBindingsAndUnexpectedErrorIndex(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(*gosnmp.SnmpPacket)
+	}{
+		{"duplicate_binding", func(packet *gosnmp.SnmpPacket) {
+			packet.Variables = append(packet.Variables, packet.Variables[0])
+		}},
+		{"unrequested_binding", func(packet *gosnmp.SnmpPacket) {
+			packet.Variables = append(packet.Variables, gosnmp.SnmpPDU{
+				Name: ".1.3.6.1.2.1.1.1.0", Type: gosnmp.OctetString, Value: []byte("fixture-extra"),
+			})
+		}},
+		{"error_index_without_error", func(packet *gosnmp.SnmpPacket) { packet.ErrorIndex = 1 }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			conn, err := net.ListenPacket("udp4", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			done := make(chan error, 1)
+			go func() { done <- serveBasicFixture(conn, "", false, tc.change) }()
+			job := newSNMPJob()
+			job.Endpoint.Endereco = "127.0.0.1"
+			job.SNMP.Version = "v1"
+			job.SNMP.Port = conn.LocalAddr().(*net.UDPAddr).Port
+			job.SNMP.Community = "fixture-basic-private"
+			job.Config["snmp_basic_probe"], job.Config["snmp_basic_oid"] = true, "1.3.6.1.2.1.1.3.0"
+			result := runSNMP(context.Background(), job)
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			report := result.Payload["basic_probe"].(map[string]any)
+			if result.Status != "fail" || report["outcome"] != "invalid_response" ||
+				report["response_received"] != false || report["received_datagrams"] != float64(1) {
+				t.Fatalf("invalid reply counted as a valid response: %+v", report)
+			}
+		})
+	}
 }
 
 type basicFixtureError struct{}
@@ -114,7 +159,7 @@ func TestBasicProbeRealUDPRejectsMismatchedCommunityAndZeroRequestID(t *testing.
 			}
 			defer conn.Close()
 			done := make(chan error, 1)
-			go func() { done <- serveBasicFixture(conn, tc.community, tc.zeroID) }()
+			go func() { done <- serveBasicFixture(conn, tc.community, tc.zeroID, nil) }()
 			job := newSNMPJob()
 			job.Endpoint.Endereco = "127.0.0.1"
 			job.SNMP.Port, job.SNMP.Community = conn.LocalAddr().(*net.UDPAddr).Port, "fixture-basic-private"

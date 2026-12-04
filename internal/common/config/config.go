@@ -164,6 +164,7 @@ type Config struct {
 	LogDiscoveryMaxEvidenceBytes       int
 	AgentlessEnabled                   bool
 	AgentlessPollInterval              time.Duration
+	AgentlessRespectDueAt              bool
 	AgentlessFlushInterval             time.Duration
 	SelfHealPollInterval               time.Duration
 	AgentlessOutboxPath                string
@@ -481,6 +482,7 @@ func Load(configPath string) (Config, error) {
 		LogDiscoveryMaxCandidates:          intEnv("LOG_DISCOVERY_MAX_CANDIDATES", 200),
 		LogDiscoveryMaxEvidenceBytes:       intEnv("LOG_DISCOVERY_MAX_EVIDENCE_BYTES", 2048),
 		AgentlessEnabled:                   strings.ToLower(getenv("AGENTLESS_ENABLED", "true")) == "true",
+		AgentlessRespectDueAt:              boolEnv("AGENTLESS_RESPECT_DUE_AT", false),
 		AgentlessOutboxPath:                getenv("AGENTLESS_OUTBOX_PATH", "./data/agentless_outbox.db"),
 		AgentlessOutboxMaxMB:               intEnv("AGENTLESS_OUTBOX_MAX_MB", 50),
 		AgentlessJobsLimit:                 intEnv("AGENTLESS_JOBS_LIMIT", 50),

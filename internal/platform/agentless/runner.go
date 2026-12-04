@@ -235,13 +235,24 @@ func runTCP(ctx context.Context, job entities.AgentlessJob) Result {
 	return Result{Status: "ok", LatencyMs: latency}
 }
 
-func runHTTP(ctx context.Context, job entities.AgentlessJob, tlsOnly bool) Result {
-	endpointURL, err := buildHTTPURL(job, tlsOnly)
+func runHTTP(ctx context.Context, job entities.AgentlessJob) Result {
+	endpointURL, err := buildHTTPURL(job)
 	if err != nil {
 		return Result{Status: "fail", Code: "invalid_url", Message: err.Error()}
 	}
 	method := getString(map[string]any(job.Config), "method", "GET")
 	client := http.Client{Timeout: time.Millisecond * time.Duration(maxInt(job.TimeoutMs, 5000))}
+	if strings.EqualFold(job.Tipo, "https") {
+		client.CheckRedirect = func(request *http.Request, via []*http.Request) error {
+			if request.URL.Scheme != "https" {
+				return http.ErrUseLastResponse
+			}
+			if len(via) >= 10 {
+				return errors.New("limite de redirecionamentos HTTPS")
+			}
+			return nil
+		}
+	}
 	start := time.Now()
 	req, err := http.NewRequestWithContext(ctx, method, endpointURL, nil)
 	if err != nil {
@@ -1507,12 +1518,23 @@ func endpointPort(job entities.AgentlessJob, def int) int {
 	return def
 }
 
-func buildHTTPURL(job entities.AgentlessJob, forceTLS bool) (string, error) {
+func buildHTTPURL(job entities.AgentlessJob) (string, error) {
 	if job.Endpoint == nil {
 		return "", errors.New("endpoint ausente")
 	}
+	forceTLS := strings.EqualFold(job.Tipo, "https")
 	if strings.ToLower(job.Endpoint.Tipo) == "url" {
 		u := job.Endpoint.Endereco
+		if forceTLS {
+			if !strings.Contains(u, "://") {
+				u = "https://" + u
+			}
+			target, err := url.Parse(u)
+			if err != nil || target.Scheme != "https" || target.Hostname() == "" {
+				return "", errors.New("endpoint HTTPS inválido")
+			}
+			return target.String(), nil
+		}
 		if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
 			u = "http://" + u
 		}

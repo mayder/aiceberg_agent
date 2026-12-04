@@ -391,7 +391,7 @@ Executar somente os protocolos que precisam de proximidade do host/rede, com con
 
 ### Lotes
 
-- [ ] adotar contrato comum de probe/amostra/evento/erro do Runtime;
+- [x] Adotar o contrato comum de execução dos probes registrados.
   Recibo de execução versionado integrado aos adapters existentes, com
   reentrega na fila e validação PHP. Cancelamento durante o handshake TLS
   comprovado em loopback. A política publicada impõe orçamento, frescor
@@ -401,8 +401,9 @@ Executar somente os protocolos que precisam de proximidade do host/rede, com con
   da coleta. A execução manual não entra no cache de alvos da rotina.
   O registro aceita adapters com resultado final e parciais sem depender
   do coletor SNMP. O relay diagnóstico negocia referência por HTTPS, resolve
-  durante o lease e persiste somente o resultado. Pendem adoção pelos
-  novos protocolos, instalação e aceite em campo.
+  durante o lease e persiste somente o resultado. Em 03/12/2026, o
+  contrato de ICMP/SNMP foi confirmado com o HUB 84 instalado. Os
+  demais protocolos mantêm a homologação instalada nas respectivas ondas.
 - [x] Preservar o recibo final do diagnóstico SNMP direto quando o
   contexto termina durante a resolução da credencial. O cancelamento
   deixa de ser classificado como credencial indisponível e o recibo fica
@@ -413,8 +414,10 @@ Executar somente os protocolos que precisam de proximidade do host/rede, com con
   probe mantém o próprio recibo.
 - [x] Primeira integração da onda de exporters: Prometheus Text 0.0.4 e
   OpenMetrics 1.0 no HUB, seletores exatos e escopo validado. Teste em
-  loopback cobre dados, cancelamento e limites. Painel, autenticação
-  de exporter e aceite instalado seguem pendentes.
+  loopback cobre dados, cancelamento e limites. O HUB 4 do Inspect em
+  `0.8.72-rc.16` entregou os dois formatos em 03/12/2026, nos recibos
+  24335400 e 24335514. O aceite de autenticação por HTTPS no HUB
+  instalado segue pendente.
 - [x] JMX via Jolokia no HUB, com leitura em lote de atributos exatos,
   proteção de transporte comum aos exporters e prova com OpenJDK 17.
   Autenticação e validação instalada seguem pendentes.
@@ -462,7 +465,16 @@ Executar somente os protocolos que precisam de proximidade do host/rede, com con
 - [x] Associar execução e classificação de falhas ao adapter, mantendo
   parciais e custo no adapter SNMP. Timeout do executor JMX usa circuito
   por check.
-- [ ] Concluir a separação dos adapters por pacote interno e capability.
+- [x] Separar as declarações de adapters por capacidade (rede, serviços,
+  integrações gerenciadas e polling SNMP) e a classificação comum dos
+  recibos em pacote interno.
+  A admissão de TCP, TLS e HTTP/HTTPS consulta o destino no mesmo
+  registro que seleciona o executor, preservando portas padrão e
+  configuradas e a resolução de HTTPS pelo adapter HTTP.
+  Todos os 17 adapters e os aliases HTTP/Discovery usam o mesmo contrato
+  de cancelamento. Validação com detector de corridas no Agente e com
+  integração PHP de diagnóstico SNMP. A revisão da separação segue
+  para a próxima candidata assinada.
 - [x] Limitar workers do HUB, alternar clientes, serializar destino no cliente,
   aplicar backpressure à rotina e cancelar a espera do comando manual.
   O comando manual usa a mesma folga por observação. Fila sem vagas
@@ -530,20 +542,48 @@ PKG-116 permanece parcial e delegação relay depende da entrega PKG-120.
 
 ### Complemento SADA — SNMPv1,19/11/2026
 
-Escopo autorizado de planejamento; não declara suporte implementado nem leitura real comprovada. Coordenação com Web PKG-116/Runtime PKG-20 e com a delegação do Agent/Web PKG-120.
+Implementação e qualificação local em coordenação com Web PKG-116 e
+Runtime PKG-20. Aceite SADA e delegação instalada seguem nas etapas de campo.
 
 - [ ] Qualificar sensor real por consulta SNMPv1 no HUB ou agente escolhido para piloto, comparando v2c na mesma origem/endpoint/porta/comunidade. Sem acesso externo, implementar e publicar candidata assinada restrita, atualizar os agentes SADA escolhidos e só então executar o ensaio; perfil v1 só será enviado a candidato compatível. Promoção geral depende de leitura física e aceite.
-- [ ] Implementar seleção explícita de v1 no cadastro/contrato Web e no coletor Agent, preservando v2c/v3; rejeitar versão incompatível/sem suporte, sem convertê-la silenciosamente em v2c.
-- [ ] Usar GET e GETNEXT/WALK em v1, sem GETBULK; classificar OID/tipo não suportado como indisponível, sem fabricar zero, sucesso ou leitura de temperatura.
-- [ ] Preservar limites, cancelamento, segmentação/outbox e identidade do check; registrar versão efetiva, coletor executor, HUB, OID, unidade/escala e horário real, sem comunidade ou credenciais nos logs/recibos.
-- [ ] Cobrir v1/v2c/v3, GET/WALK, OID ausente, comunidade/versão incorretas, timeout, dado inválido/vencido e regressões dos coletores atuais.
+- [x] Selecionar v1, v2c ou v3 explicitamente no cadastro e no coletor.
+  Testes Web–Agente confirmam que versão incompatível é recusada e a
+  seleção válida chega ao executor.
+- [x] Validar GET e GETNEXT/WALK em v1, limites e OID/tipo indisponível,
+  com Net-SNMP e fixtures UDP locais. GETBULK permanece em v2c/v3.
+- [x] Preservar limites, cancelamento, segmentação/outbox e identidade do
+  check. Os ensaios locais confirmam o registro de versão, executor, HUB,
+  OID, horário e metadados térmicos aplicáveis, com credencial fora do recibo.
+- [x] Executar em laboratório as regressões de v1/v2c/v3, GET/WALK, OID
+  ausente, comunidade/versão incorretas, timeout e dado inválido/vencido.
 
 ### Gate bloqueante — sensor real antes da publicação
 
-- [ ] Antes da promoção geral de SNMPv1, obter resposta SNMP real e três ciclos de disponibilidade pela origem autorizada. Temperatura é opcional conforme objetivo atualizado do titular; ao entregá-la, identidade/sysUpTime isolados não bastam. Registrar fabricante/modelo, ativo/check, origem, versão, OID, valor bruto, unidade/escala e valor convertido; confrontar com a leitura local/referência conhecida do equipamento, sem telemetria inventada.
-- [ ] Comprovar estabilidade em pelo menos três ciclos consecutivos na cadência configurada. Guardar evidências sanitizadas em local privado e resultados v1/v2c separados; teste pelo servidor cloud sem a mesma rota não substitui esse gate.
-- [ ] Após implementar, repetir a leitura com a candidata do agente em piloto restrito autorizado, seguindo assinatura/artefatos e procedimento de piloto vigentes, antes da promoção/publicação geral; confirmar observação persistida, cliente/ativo/check corretos, frescor e preservação do histórico.
+O piloto restrito de coleta automática na SADA foi concluído em 03/12/2026.
+HUB 84 em `0.8.72-rc.10`, 15 sensores e 45 observações finais com quatro
+OIDs. O serviço instalado de montagem de jobs confirmou, com o backup
+anterior, a reversão de autorização dos 14 checks recém-ativados e a
+preservação da Oficina. A homologação térmica e a promoção geral
+permanecem abertas.
+
+- [x] Obter resposta SNMPv1 real e três ciclos pela origem autorizada.
+- [ ] Para homologação térmica, registrar fabricante/modelo, ativo/check,
+  origem, versão, OID, valor bruto, unidade/escala e valor convertido,
+  e confrontar com leitura local ou referência conhecida do equipamento.
+- [x] Comprovar estabilidade em três ciclos consecutivos com a candidata
+  no HUB do piloto autorizado, na cadência configurada. Confirmados
+  três ciclos SNMPv1 por sensor, persistidos no escopo correto de cliente,
+  ativo e check, com o histórico preservado.
 - [ ] Bloquear publicação/promoção do suporte novo enquanto faltarem leitura real, testes de regressão, rollback e aceite do piloto; check verde/simulador não substitui sensor físico. O teste externo inicial não exige atualização do agente.
+
+### Bloqueio de comando diagnóstico —28/11/2026
+
+O Agente registra o código seguro recebido em `blocked_checks` quando
+a busca de um comando não devolve jobs. Check e correlação precisam
+coincidir no escopo do comando. Mensagens desconhecidas viram um código
+fixo. O ensaio Web–Agente revogou o piloto antes da busca do check inativo,
+confirmou o código do despacho e verificou zero datagramas para o alvo.
+A publicação dessa alteração e o aceite dos sensores continuam pendentes.
 
 ### Aceite e rollback
 

@@ -2,9 +2,13 @@ package app
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/you/aiceberg_agent/internal/common/config"
+	"github.com/you/aiceberg_agent/internal/data/local/agentless"
+	"github.com/you/aiceberg_agent/internal/data/repositories"
 	"github.com/you/aiceberg_agent/internal/domain/entities"
 	"github.com/you/aiceberg_agent/internal/domain/usecase"
 )
@@ -37,5 +41,43 @@ func TestOutboxRuntimeEvidenceIsReadOnlyAndDoesNotExposeTransportPayload(t *test
 		if got := outboxErrorKind(message); got != want {
 			t.Fatalf("got %s, want %s", got, want)
 		}
+	}
+}
+
+func TestAgentlessOutboxRuntimeEvidenceUsesAdmissionWithoutConsumingData(t *testing.T) {
+	store, err := agentless.NewBoltStore(filepath.Join(t.TempDir(), "agentless.db"), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	repo := repositories.NewAgentlessOutboxRepository(store)
+	if err := repo.Append(entities.AgentlessObservation{ID: "fixture"}); err != nil {
+		t.Fatal(err)
+	}
+	hub := usecase.NewAgentlessHub(config.Config{}, nil, nil, repo, func() usecase.AgentlessSettings {
+		return usecase.AgentlessSettings{FlushBatch: 1}
+	}, nil)
+	general := evidenceOutbox{}
+	flush := usecase.NewFlushOutbox(general, nil, nil, "", nil)
+	snapshot := withOutboxRuntimeEvidence(map[string]any{}, general, flush, hub)
+	evidence := snapshot["agentless_outbox_runtime"].(map[string]any)
+	if evidence["available"] != true || evidence["pending_items"] != 1 || evidence["admission_headroom"] != 7 {
+		t.Fatalf("unexpected agentless admission evidence: %+v", evidence)
+	}
+	items, err := repo.ReadBatch(1)
+	if err != nil || len(items) != 1 || items[0].ID != "fixture" {
+		t.Fatalf("evidence changed pending observations: count=%d err=%v", len(items), err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	snapshot = withOutboxRuntimeEvidence(map[string]any{}, general, flush, hub)
+	evidence = snapshot["agentless_outbox_runtime"].(map[string]any)
+	if evidence["available"] != false || len(evidence) != 1 {
+		t.Fatalf("unavailable outbox was reported as empty: %+v", evidence)
+	}
+	snapshot = withOutboxRuntimeEvidence(map[string]any{}, general, flush, nil)
+	if _, exists := snapshot["agentless_outbox_runtime"]; exists {
+		t.Fatal("agentless evidence was reported without a collector")
 	}
 }

@@ -2,7 +2,9 @@ package entities
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/you/aiceberg_agent/internal/domain/monitoring"
@@ -153,4 +155,15 @@ type AgentlessObservation struct {
 	MonitoringSamples *monitoring.Batch                    `json:"monitoring_samples_v1,omitempty"`
 	ProbeReport       *monitoring.ProbeReport              `json:"probe_report_v1,omitempty"`
 	Assignment        *monitoring.CollectorAssignmentGrant `json:"collector_assignment_v1,omitempty"`
+}
+
+// DeliveryDedupeKey derives a stable wire key for observations already in the outbox.
+func (o AgentlessObservation) DeliveryDedupeKey() string {
+	if o.DedupeKey != "" {
+		return o.DedupeKey
+	}
+	if o.ID == "" || o.CheckID <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("check:%d|observation:%x", o.CheckID, sha256.Sum256([]byte(o.ID)))
 }
