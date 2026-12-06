@@ -286,13 +286,25 @@ No Windows, a retirada de serviço exige que o Service Control Manager
 confirme a exclusão de um nome conhecido. Um serviço parado ou ocultado
 por falta de permissão permanece no inventário de referência. O Agente
 revalida a exclusão antes de reenviar um evento que falhou no outbox.
+O snapshot de serviços e o detector de retirada agora compartilham a
+enumeração paginada do SCM. O snapshot preserva o nome interno usado
+pelo Discovery e os estados de serviço independem do idioma do Windows.
 O ensaio em host Windows com remoção real ainda está pendente. Em Linux,
 o Agente usa o inventário de unidades instaladas do systemd e só emite a
 retirada de um serviço antes observado quando o systemd confirma ausência
 no estado de carga. Unidades apenas paradas, desabilitadas ou mascaradas
 permanecem preservadas. O ensaio com systemd real confirmou remoção,
 reenvio do evento original após falha do outbox e retorno com a mesma
-identidade. A qualificação em produção segue pendente. Para aplicações Debian,
+identidade. Nos agentes e HUBs habilitados para Discovery de serviços,
+o snapshot com a preferência de serviços ativa agora também publica unidades
+instaladas e inativas. O teste nativo em systemd verificou a presença no
+inventário, a remoção e o retorno. A qualificação em produção segue pendente.
+Os ciclos de retirada de serviços agora usam variação de cadência e
+retentativa limitada após falhas de enumeração ou do outbox. O ensaio
+Linux nativo repetiu o ciclo de remoção e retorno. O teste de cadência
+confirmou o cálculo dos intervalos e a recuperação. A compilação dos
+testes para Windows AMD64 passou.
+Para aplicações Debian,
 o Agente já emite retirada de pacotes antes instalados após confirmar a
 desinstalação no dpkg.
 Uma remoção completa exige ausência em duas leituras completas consecutivas.

@@ -44,6 +44,7 @@ func TestNativeWindowsServiceRemovalAndReturn(t *testing.T) {
 
 	inventory := windowsServiceInventory{manager}
 	ctx := context.Background()
+	assertSCMFixtureSnapshot(t, name, "STOPPED")
 	now := time.Date(2026, 11, 24, 23, 0, 0, 0, time.UTC)
 	var events []monitoring.DiscoveryEvent
 	tracker := retirementTracker{client: 7, asset: 17, inventory: inventory,
@@ -58,6 +59,7 @@ func TestNativeWindowsServiceRemovalAndReturn(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitForSCMFixtureRemoval(t, inventory, name)
+	assertSCMFixtureSnapshot(t, name, "")
 
 	at := now.Add(time.Minute)
 	if err := tracker.poll(ctx, at); err != nil {
@@ -68,14 +70,28 @@ func TestNativeWindowsServiceRemovalAndReturn(t *testing.T) {
 		t.Fatalf("SCM retirement did not match the fixture identity: %v", err)
 	}
 	createSCMFixture(t, manager, name, binary)
+	assertSCMFixtureSnapshot(t, name, "STOPPED")
 	if err := tracker.poll(ctx, at.Add(time.Minute)); err != nil || tracker.known[strings.ToLower(name)] != name || len(events) != 1 {
 		t.Fatalf("return did not preserve the SCM fixture identity: %v", err)
 	}
 }
 
+func assertSCMFixtureSnapshot(t *testing.T, name, want string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	services, err := WindowsServiceSnapshot(ctx)
+	if err != nil || services[name] != want {
+		t.Fatalf("SCM snapshot status=%q, want=%q: %v", services[name], want, err)
+	}
+	if _, found := services["AIceberg Discovery Fixture "+name]; found {
+		t.Fatal("SCM snapshot used the display name as the identity")
+	}
+}
+
 func createSCMFixture(t *testing.T, manager *mgr.Mgr, name, binary string) {
 	t.Helper()
-	service, err := manager.CreateService(name, binary, mgr.Config{StartType: mgr.StartDisabled}, "/c", "exit", "0")
+	service, err := manager.CreateService(name, binary, mgr.Config{StartType: mgr.StartDisabled, DisplayName: "AIceberg Discovery Fixture " + name}, "/c", "exit", "0")
 	if err != nil {
 		t.Fatal(err)
 	}

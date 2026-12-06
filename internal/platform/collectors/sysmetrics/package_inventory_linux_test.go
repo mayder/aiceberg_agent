@@ -41,7 +41,7 @@ printf 'sample-package\t0\t1.0\t1.el9\taarch64\tExample\n'
 
 	collector := New(nil, func() config.CollectPrefs {
 		return config.CollectPrefs{Vulns: true, Inventory: true, CVESignaturesURL: catalog.URL}
-	})
+	}, nil, false)
 	body, err := collector.Collect(t.Context())
 	if err != nil {
 		t.Fatal(err)

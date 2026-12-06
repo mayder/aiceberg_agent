@@ -31,6 +31,15 @@ func SystemdAbsenceProbe() (func(context.Context, string) (bool, error), error) 
 	return inventory.missing, nil
 }
 
+// SystemdDiscoverySnapshot includes installed units that are not currently loaded.
+func SystemdDiscoverySnapshot(ctx context.Context) (map[string]string, error) {
+	inventory, err := localSystemdInventory()
+	if err != nil {
+		return nil, err
+	}
+	return inventory.snapshot(ctx)
+}
+
 func localSystemdInventory() (systemdServiceInventory, error) {
 	path, err := exec.LookPath("systemctl")
 	if err != nil {

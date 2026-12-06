@@ -38,6 +38,7 @@ func TestNativeSystemdServiceRemovalAndReturn(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
+	assertNativeServiceSnapshot(t, name, "inactive")
 	now := time.Unix(1795559000, 0).UTC()
 	var events []monitoring.DiscoveryEvent
 	outboxErr := errors.New("fixture outbox unavailable")
@@ -54,6 +55,7 @@ func TestNativeSystemdServiceRemovalAndReturn(t *testing.T) {
 		t.Fatal(err)
 	}
 	reloadNativeServiceFixture(t)
+	assertNativeServiceSnapshot(t, name, "")
 	first := now.Add(time.Minute)
 	if err := tracker.poll(ctx, first); !errors.Is(err, outboxErr) {
 		t.Fatalf("expected the first retirement to reach the outbox: %v", err)
@@ -71,8 +73,19 @@ func TestNativeSystemdServiceRemovalAndReturn(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeNativeServiceFixture(t, unit)
+	assertNativeServiceSnapshot(t, name, "inactive")
 	if err := tracker.poll(ctx, first.Add(time.Minute)); err != nil || tracker.known[name] != name || len(events) != 2 {
 		t.Fatalf("restored service did not retain its identity: %v", err)
+	}
+}
+
+func assertNativeServiceSnapshot(t *testing.T, name, want string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	services, err := SystemdDiscoverySnapshot(ctx)
+	if err != nil || services[name] != want {
+		t.Fatalf("systemd snapshot status=%q, want=%q: %v", services[name], want, err)
 	}
 }
 

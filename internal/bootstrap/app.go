@@ -139,6 +139,7 @@ func Run(ctx context.Context, cfg config.Config, log logger.Logger) error {
 
 	var counters obsCounters
 	proc := processHandle()
+	_, _, discoverInstalledServices := discoveryRetirementScope("DISCOVERY_SERVICE")
 
 	collector := sysmetrics.New(outboxRepo.Len, prefStore.Get, func() sysmetrics.AgentRuntimeStats {
 		return sysmetrics.AgentRuntimeStats{
@@ -147,7 +148,7 @@ func Run(ctx context.Context, cfg config.Config, log logger.Logger) error {
 			LastFlushMs:    counters.lastFlushMs.Load(),
 			LastFlushBatch: counters.lastFlushBatch.Load(),
 		}
-	})
+	}, mode != "relay" && discoverInstalledServices)
 
 	metricsEndpoint := "/v1/ingest/metrics"
 	healthEndpoint := "/v1/ingest/health"

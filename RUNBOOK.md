@@ -1512,7 +1512,11 @@ os dois parâmetros e reinicie o serviço para desativar a emissão.
 
 Configure `DISCOVERY_SERVICE_CLIENT_ID` e `DISCOVERY_SERVICE_ASSET_ID` no
 ambiente privado do Agente ou HUB vinculado ao ativo. No Windows, o coletor
-enumera serviços no SCM a cada 30 segundos com permissões de consulta.
+enumera serviços no SCM com permissões de consulta.
+O snapshot de serviços também lê o SCM diretamente e publica o nome
+interno do serviço com o estado normalizado, independentemente do idioma
+do Windows. A consulta percorre todas as páginas até o limite de 4.096
+serviços do snapshot. Falha de enumeração descarta a leitura parcial.
 Confirma individualmente a exclusão de nomes previamente observados e
 envia no máximo 16 retiradas por captura, com frescor de 300 segundos.
 Se o outbox falhar, o evento mantém seu horário enquanto estiver fresco e
@@ -1520,14 +1524,25 @@ a exclusão continuar confirmada. A aprovação e a janela de retirada são
 validadas no servidor. Remova os dois parâmetros e reinicie o serviço
 para desativar a emissão.
 
-No Linux com systemd, os mesmos parâmetros autorizam uma consulta a cada
-30 segundos. O coletor acompanha unidades `.service` concretas e instaladas,
+Em ambos os sistemas, o intervalo normal é de 30 segundos, com até cinco
+segundos de variação para distribuir as consultas. Falha de enumeração
+ou do outbox alonga a espera para 60 e depois 120 segundos, com a mesma
+variação. O primeiro ciclo bem-sucedido retoma o intervalo normal. Antes
+de reenviar, o coletor confirma novamente a remoção.
+
+No Linux com systemd, os mesmos parâmetros habilitam o acompanhamento
+de unidades `.service` concretas e instaladas,
 com diferenciação entre maiúsculas e minúsculas. Uma unidade previamente
 vista precisa estar ausente da listagem e responder `LoadState=not-found`
 e `ActiveState=inactive`.
 Os limites são 1.024 unidades, 64 consultas individuais e 16 retiradas por
 captura, com até 10 segundos para consulta e envio. A desativação usa os
 mesmos parâmetros do Windows.
+Com a preferência de serviços ativa, esse escopo também inclui unidades
+instaladas e inativas no snapshot usado pela prévia de Discovery. A leitura
+do inventário tem orçamento de dois segundos e volta à listagem operacional
+se falhar ou ultrapassar o limite. Revise regras de estado de serviço antes
+do piloto, pois esses snapshots passam a incluir unidades inativas.
 Em um host Linux isolado com systemd, execute
 `TestNativeSystemdServiceRemovalAndReturn` com
 `AICEBERG_DISCOVERY_SYSTEMD_FIXTURE=1` e permissão de escrita em

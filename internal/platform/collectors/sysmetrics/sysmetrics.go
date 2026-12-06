@@ -37,10 +37,11 @@ import (
 )
 
 type collector struct {
-	storage      storageSampler
-	queueStats   func() (int, int64)
-	runtimeStats func() AgentRuntimeStats
-	prefs        func() config.CollectPrefs
+	discoverInstalledServices bool
+	storage                   storageSampler
+	queueStats                func() (int, int64)
+	runtimeStats              func() AgentRuntimeStats
+	prefs                     func() config.CollectPrefs
 }
 
 type AgentRuntimeStats struct {
@@ -58,12 +59,8 @@ const (
 	processSnapshotScanLimit   = 200
 )
 
-func New(queueStats func() (int, int64), prefsProvider func() config.CollectPrefs, runtimeStatsProvider ...func() AgentRuntimeStats) ports.Collector {
-	var runtimeStats func() AgentRuntimeStats
-	if len(runtimeStatsProvider) > 0 {
-		runtimeStats = runtimeStatsProvider[0]
-	}
-	return &collector{queueStats: queueStats, runtimeStats: runtimeStats, prefs: prefsProvider}
+func New(queueStats func() (int, int64), prefsProvider func() config.CollectPrefs, runtimeStats func() AgentRuntimeStats, discoverInstalledServices bool) ports.Collector {
+	return &collector{queueStats: queueStats, runtimeStats: runtimeStats, prefs: prefsProvider, discoverInstalledServices: discoverInstalledServices}
 }
 
 func (c *collector) Name() string { return "sysmetrics" }
@@ -849,7 +846,7 @@ func (c *collector) Collect(ctx context.Context) ([]byte, error) {
 	}
 
 	if p.Services {
-		if services := collectServices(); len(services) > 0 {
+		if services := collectServices(ctx, c.discoverInstalledServices); len(services) > 0 {
 			s.Services = services
 			s.Capabilities["services"] = true
 		} else {
@@ -1453,21 +1450,27 @@ func parseFloat(s string) float64 {
 func pingTargets() []string { return defaultPingTargets }
 func dnsTargets() []string  { return defaultDNSTargets }
 
-// collectServices tenta consultar serviços via systemctl (Linux) ou sc query (Windows).
-// Lista enxuta; expande conforme necessidade.
-func collectServices() []serviceSnap {
+// collectServices consulta o gerenciador local de serviços.
+func collectServices(ctx context.Context, discoverInstalled bool) []serviceSnap {
 	if runtime.GOOS == "windows" {
-		return collectServicesWindows()
+		return collectServicesWindows(ctx)
 	}
-	return collectServicesSystemd()
+	if runtime.GOOS == "linux" && discoverInstalled {
+		if services, err := collectSystemdDiscoveryServices(ctx); err == nil {
+			return services
+		}
+	}
+	return collectServicesSystemd(ctx)
 }
 
-func collectServicesSystemd() []serviceSnap {
+func collectServicesSystemd(ctx context.Context) []serviceSnap {
 	path, err := exec.LookPath("systemctl")
 	if err != nil {
 		return nil
 	}
-	out, err := exec.Command(path, "list-units", "--type=service", "--state=running,failed", "--no-legend", "--plain", "--no-pager").Output()
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, path, "list-units", "--type=service", "--state=running,failed", "--no-legend", "--plain", "--no-pager").Output()
 	if err != nil {
 		return nil
 	}
@@ -1483,38 +1486,6 @@ func parseSystemdServices(output string) []serviceSnap {
 		}
 		// list-units columns begin with UNIT, LOAD, ACTIVE and SUB.
 		services = append(services, serviceSnap{Name: fields[0], Status: fields[2]})
-	}
-	return services
-}
-
-func collectServicesWindows() []serviceSnap {
-	path, err := exec.LookPath("sc.exe")
-	if err != nil {
-		return nil
-	}
-	out, err := exec.Command(path, "query", "type=service", "state=all").Output()
-	if err != nil {
-		return nil
-	}
-	var services []serviceSnap
-	var current serviceSnap
-	lines := strings.Split(string(out), "\n")
-	for _, ln := range lines {
-		ln = strings.TrimSpace(ln)
-		if strings.HasPrefix(ln, "SERVICE_NAME:") {
-			if current.Name != "" {
-				services = append(services, current)
-			}
-			current = serviceSnap{Name: strings.TrimSpace(strings.TrimPrefix(ln, "SERVICE_NAME:"))}
-		} else if strings.HasPrefix(ln, "STATE") {
-			parts := strings.Fields(ln)
-			if len(parts) >= 4 {
-				current.Status = parts[3] // RUNNING/STOPPED
-			}
-		}
-	}
-	if current.Name != "" {
-		services = append(services, current)
 	}
 	return services
 }

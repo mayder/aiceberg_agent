@@ -2,6 +2,7 @@ package serviceretirement
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -37,8 +38,11 @@ func (r *retirementTracker) poll(ctx context.Context, now time.Time) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	listed, err := r.inventory.list(ctx)
-	if err != nil || len(listed) > serviceLimit {
-		return nil
+	if err != nil {
+		return err
+	}
+	if len(listed) > serviceLimit {
+		return errors.New("service retirement inventory exceeds the limit")
 	}
 	current := serviceNames(listed, r.caseSensitive)
 	if r.known == nil {

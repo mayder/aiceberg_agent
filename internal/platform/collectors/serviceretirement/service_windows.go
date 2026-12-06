@@ -3,6 +3,8 @@ package serviceretirement
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 
 	"github.com/you/aiceberg_agent/internal/domain/monitoring"
 	"golang.org/x/sys/windows"
@@ -11,8 +13,9 @@ import (
 
 type windowsServiceInventory struct{ manager *mgr.Mgr }
 
-func (s windowsServiceInventory) list(context.Context) ([]string, error) {
-	return s.manager.ListServices()
+func (s windowsServiceInventory) list(ctx context.Context) ([]string, error) {
+	services, err := readWindowsServiceSnapshot(ctx, s.manager.Handle)
+	return slices.Collect(maps.Keys(services)), err
 }
 
 func (s windowsServiceInventory) missing(_ context.Context, name string) (bool, error) {

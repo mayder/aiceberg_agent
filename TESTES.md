@@ -1398,6 +1398,11 @@ consulta ao Event Log. O runner confere SHA-256, exige PowerShell elevado
 e exige a linha `PASS` de cada teste. Foram validados formato PE AMD64,
 integridade do ZIP e sintaxe do runner no Mac. A execução em um Windows
 de laboratório autorizado segue pendente.
+`TestServicePollBacksOffAndResumesAfterRecovery` cobre o aumento limitado
+do intervalo após falha, a margem para nova tentativa antes de vencer o
+evento e o retorno à cadência normal. O ensaio de inventário incompleto
+continua exigindo zero retiradas nesse ciclo.
+
 As fixtures do systemd cobrem nomes que diferem por caixa, serviços
 parados ou mascarados, unidades geradas e respostas incompletas. Apenas
 a ausência confirmada de uma unidade instalada produz a retirada.
@@ -1407,6 +1412,11 @@ inativa instalada e emitiu a retirada após o gerenciador confirmar a
 remoção. O reenvio após falha simulada do outbox manteve o evento original.
 A restauração recuperou a mesma identidade. A fixture e o binário foram
 removidos e a VM retornou ao estado desligado.
+Em 06/12, o mesmo ensaio confirmou `inactive` no inventário de Discovery,
+a ausência após a retirada e o retorno da mesma unit após a restauração.
+As fixtures cobrem nomes que diferem por caixa, unidades mascaradas,
+serviços ativos sem arquivo de unit e falha ao consultar o estado.
+O teste Windows x64 foi compilado e segue pendente de execução nativa.
 
 ### Retirada de aplicações Debian
 
@@ -1440,8 +1450,10 @@ retorno do mesmo fingerprint. Falta executar o ensaio em um Windows
 de teste autorizado.
 A fixture nativa `TestNativeWindowsServiceRemovalAndReturn` cria um
 serviço temporário desabilitado, verifica a captura pelo SCM, sua
-ausência após exclusão e a mesma identidade após recriação. Também
-foi compilada para Windows x64 e aguarda execução em host autorizado.
+ausência após exclusão e a mesma identidade após recriação. O serviço
+de teste tem nome de exibição distinto. A fixture confere a chave pelo
+nome interno e o estado `STOPPED` lido pelo mesmo scanner do snapshot.
+Foi compilada para Windows x64 e aguarda execução em host autorizado.
 
 ### Retirada de arquivos de log
 

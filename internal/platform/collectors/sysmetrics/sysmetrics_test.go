@@ -37,7 +37,7 @@ func TestCollect_RespectsPrefs(t *testing.T) {
 		}
 	}
 
-	collector := New(func() (int, int64) { return 0, 0 }, prefs)
+	collector := New(func() (int, int64) { return 0, 0 }, prefs, nil, false)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 

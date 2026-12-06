@@ -37,7 +37,7 @@ func TestServiceRetirementRequiresAuthoritativeAbsence(t *testing.T) {
 	inventory.listed = nil
 	inventory.removed = map[string]bool{"Removed": true, "NeverSeen": true}
 	inventory.listErr = errors.New("enumeration failed")
-	if err := tracker.poll(ctx, now); err != nil || len(events) != 0 {
+	if err := tracker.poll(ctx, now); !errors.Is(err, inventory.listErr) || len(events) != 0 {
 		t.Fatalf("incomplete enumeration produced a removal: %v, %+v", err, events)
 	}
 	inventory.listErr, inventory.probeErr = nil, errors.New("access denied")

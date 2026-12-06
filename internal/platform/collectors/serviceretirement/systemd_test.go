@@ -3,12 +3,54 @@ package serviceretirement
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/you/aiceberg_agent/internal/domain/monitoring"
 )
+
+func TestSystemdDiscoverySnapshotIncludesInstalledInactiveUnits(t *testing.T) {
+	const files = `Demo.service disabled disabled
+demo.service enabled enabled
+masked.service masked enabled
+fixture@.service static -
+generated.service generated -
+`
+	const units = `demo.service loaded active exited
+masked.service masked inactive dead
+generated.service loaded active running
+failed.service loaded failed failed
+transient.service loaded inactive dead
+`
+	inventory := systemdServiceInventory{run: func(_ context.Context, args ...string) (string, int, error) {
+		if args[0] == "list-unit-files" {
+			return files, 0, nil
+		}
+		if args[0] != "list-units" || !slices.Contains(args, "--all") {
+			t.Fatalf("unexpected systemd query: %v", args)
+		}
+		return units, 0, nil
+	}}
+	want := map[string]string{"Demo.service": "inactive", "demo.service": "active", "masked.service": "inactive",
+		"generated.service": "active", "failed.service": "failed"}
+	if got, err := inventory.snapshot(t.Context()); err != nil || !maps.Equal(got, want) {
+		t.Fatalf("service snapshot=%v, want=%v: %v", got, want, err)
+	}
+}
+
+func TestSystemdDiscoverySnapshotDoesNotInferStateAfterFailedEnumeration(t *testing.T) {
+	inventory := systemdServiceInventory{run: func(_ context.Context, args ...string) (string, int, error) {
+		if args[0] == "list-unit-files" {
+			return "demo.service enabled enabled", 0, nil
+		}
+		return "", 1, nil
+	}}
+	if got, err := inventory.snapshot(t.Context()); err == nil || got != nil {
+		t.Fatalf("incomplete snapshot=%v, err=%v", got, err)
+	}
+}
 
 func TestSystemdRetirementTracksInstalledServices(t *testing.T) {
 	ctx := context.Background()
