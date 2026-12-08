@@ -35,6 +35,9 @@ type SNMPCredentialResolver func(context.Context, entities.AgentlessJob) (*entit
 
 // ObservationCost bounds the outbox entries a probe can emit in one execution.
 func ObservationCost(job entities.AgentlessJob) int {
+	if job.CollectorPreview != nil {
+		return 1
+	}
 	if cost := probeAdapters[probeProtocol(job.Tipo)].cost; cost != nil {
 		return cost(job)
 	}
@@ -50,6 +53,15 @@ func RunJobWithPartials(ctx context.Context, job entities.AgentlessJob, onPartia
 }
 
 func RunJobWithCredentials(ctx context.Context, job entities.AgentlessJob, onPartial func(entities.AgentlessObservation),
+	resolve SNMPCredentialResolver,
+) entities.AgentlessObservation {
+	if job.CollectorPreview != nil {
+		return runCollectorPreview(ctx, job, resolve)
+	}
+	return runProbeJob(ctx, job, onPartial, resolve)
+}
+
+func runProbeJob(ctx context.Context, job entities.AgentlessJob, onPartial func(entities.AgentlessObservation),
 	resolve SNMPCredentialResolver,
 ) entities.AgentlessObservation {
 	protocol := probeProtocol(job.Tipo)

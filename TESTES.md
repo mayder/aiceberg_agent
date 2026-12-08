@@ -1758,6 +1758,75 @@ remoções em bases descartáveis também passaram. São medições de imagens
 descartáveis, sem qualificação de consumo sustentado ou de entrega na
 frota.
 
+## Manifesto de extensão de monitoramento
+
+`AICEBERG_MONITORING_WEB_ROOT=<checkout-web> go test -race ./internal/domain/monitoring -run '^TestExtensionManifest' -count=1`
+confere um vetor assinado pelo PHP e verifica o pin da aprovação, a
+assinatura, o digest do artefato, a revogação, a plataforma, as
+permissões, as dependências e os limites. Também cobre campo extra,
+duplicado ou nulo em manifesto assinado. O ensaio verifica bytes e
+metadados em memória. A execução em sandbox exige testes próprios.
+
+`go test -race ./internal/domain/monitoring ./internal/domain/monitoring/internal/scriptsandbox -run 'TestSignedExtension|TestExtensionAdmission|TestSandbox|TestScript' -count=1`
+executa módulos assinados e confirma amostras com identidade, tipos e
+horário determinados pelo host. Cobre revogação, tentativa de outro
+cliente ou item, saída excessiva, memória insuficiente, cancelamento,
+trap e importação rejeitada. Saturar os slots de extensões preserva a
+compilação e execução dos pipelines. O executor de extensões recusa
+módulos com loop antes de instanciá-los. Repetir a recusa até o limite
+de slots não impede a execução da próxima extensão válida.
+`TestExtensionExecutorStopsRepeatedTrapsWithoutSkippingAuthority` executa
+três falhas no sandbox e comprova que a quarta solicitação da mesma
+revisão e ativo não volta a executar o módulo. Revogação ainda é
+revalidada, e uma revisão aprovada diferente continua executando.
+`TestExtensionExecutorStopsRepeatedOutputFailures` comprova a mesma
+suspensão após três saídas com tipo não autorizado ou acima do limite.
+`TestExtensionExecutorStopsRepeatedSandboxAdmissionFailures` confirma o
+bloqueio da quarta tentativa de uma revisão assinada cujo módulo contém
+importações proibidas pelo perfil de execução.
+O executor só limpa as falhas anteriores após validar a saída completa
+e não penaliza a extensão quando a operação chamadora é cancelada.
+`TestExtensionCircuitExpiresAndBoundsMemory` cobre recuperação após
+30 segundos, isolamento por ativo, descarte do histórico após sucesso
+e limite de 128 entradas em memória. O recibo continua sendo uma recusa
+sem amostras, pelo contrato vigente.
+
+`TestExtensionSandboxSubprocess` inicia o processo de prévia e verifica
+saída válida, ambiente sem a variável sensível do teste, módulo recusado,
+resposta acima do tamanho limite, falha de processo e encerramento por
+prazo. O teste passa com `-race`. O binário local `cmd/agent` também
+executou a entrada do worker e recusou campos não reconhecidos sem
+escrever no log da execução.
+
+A árvore isolada `27315994200d16fc4a7f05e89e67bcf53bcc9841` passou
+nos testes de extensão com `-race` e compilou o Agente para Linux e
+Windows amd64. Os binários temporários foram removidos. No checkout
+integrado, dois testes de prazo, JMX e IPMI, falharam na primeira rodada.
+Ambos passaram em três repetições isoladas e o `./check.sh` completo
+passou com `GOFLAGS=-p=2` e o Chromium instalado. A execução no HUB
+instalado continua pendente.
+
+`go test -race ./internal/bootstrap ./internal/data/remote -run '^TestExtensionPreview' -count=1`
+verifica o comando de prévia, o destino HTTPS fixo e o recibo.
+Uma concessão bloqueada é mantida em uma goroutine própria, com uma
+prévia em execução e espaço para uma pendente. O teste entrega uma
+segunda operação pelo canal normal enquanto a concessão segue bloqueada
+e confirma o cancelamento da prévia ao encerrar o worker.
+
+O ensaio integrado `TestMonitoringExtensionControlWebAgentRoundTrip`
+do Runtime chama `TestExtensionPreviewRuntimeChannelFixture` com a
+notificação real do heartbeat. O cliente do Agente valida HTTPS com a
+CA descartável, obtém a concessão, executa o módulo e envia o resultado
+canônico. Uma segunda concessão é recusada pelo Runtime.
+Em 07/12/2026, o ensaio executou o WASM pelo mesmo lançador de subprocesso
+usado pelo HUB, com o modo de worker no binário de teste. Os oito cenários
+passaram com Runtime `-race` e Redis descartável, incluindo revogação,
+troca de HUB e reentrega após perda da confirmação. O recorte do Agente
+com a fixture atualizada está na árvore `a0297720b4506fcb608b5c46448c0112a702bcd4`.
+O teste do HUB executa um módulo assinado e usa uma fixture de concessão
+única para duas notificações. Cobre destinatário, cliente, check, prazo,
+assinatura, redirecionamento e resposta acima do limite.
+
 Na revisão de fechamento, o coletor foi recompilado para Linux arm64 e
 executado em uma imagem Debian Bookworm já disponível, com rede desativada.
 O dpkg retornou 173 instalações em 5,4 ms e uma página de 40.999 bytes.

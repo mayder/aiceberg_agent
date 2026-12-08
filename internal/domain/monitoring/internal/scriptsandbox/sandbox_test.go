@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"testing"
+	"time"
 )
 
 func section(id byte, contents []byte) []byte {
@@ -119,6 +120,39 @@ func TestSandboxRejectsCancelledAndOverCapacityInvocations(t *testing.T) {
 	}
 	if out, err := p.Run(context.Background(), []byte("0")); out != nil || err != ErrBusy {
 		t.Fatal("over-capacity script ran", err)
+	}
+}
+
+func TestExtensionAdmissionDoesNotConsumePipelineSlots(t *testing.T) {
+	for i := 0; i < cap(extensionSlots); i++ {
+		extensionSlots <- struct{}{}
+		defer func() { <-extensionSlots }()
+	}
+	module := testModule([]byte{0x20, 0, 0x0b})
+	ctx := context.Background()
+	if _, err := RunExtension(ctx, module, []byte("1"), time.Second, 2); !errors.Is(err, ErrBusy) {
+		t.Fatal("extension slot limit was bypassed", err)
+	}
+	program, err := Compile(module)
+	if err != nil {
+		t.Fatal("extensions saturated the pipeline compiler", err)
+	}
+	if raw, err := program.Run(ctx, []byte("1")); err != nil || string(raw) != "1" {
+		t.Fatal("extensions saturated the pipeline executor", err)
+	}
+}
+
+func TestExtensionAdmissionRejectsLoopAndReleasesItsSlot(t *testing.T) {
+	ctx := t.Context()
+	loop := testModule([]byte{0x03, 0x40, 0x0b, 0x20, 0, 0x0b})
+	for range cap(extensionSlots) {
+		if out, err := RunExtension(ctx, loop, []byte("1"), time.Second, 2); out != nil || !errors.Is(err, ErrInvalid) {
+			t.Fatalf("guest loop was admitted: %q, %v", out, err)
+		}
+	}
+	safe := testModule([]byte{0x20, 0, 0x0b})
+	if out, err := RunExtension(ctx, safe, []byte("1"), time.Second, 2); string(out) != "1" || err != nil {
+		t.Fatalf("rejected extensions did not release capacity: %q, %v", out, err)
 	}
 }
 

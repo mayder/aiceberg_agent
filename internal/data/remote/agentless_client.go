@@ -73,6 +73,7 @@ func (c *AgentlessHubClient) FetchJobsWithOptions(ctx context.Context, limit int
 	params.Set("limit", strconv.Itoa(limit))
 	params.Set("probe_capability", "openmetrics-v1")
 	params.Set("jolokia_capability", "jolokia-v1")
+	params.Set("collector_preview_capability", "collector-preview-v1")
 	if safefile.CheckPrivate(config.AgentlessHTTPProbeProfilesFile(), config.MaxHTTPProbeProfileBytes) == nil {
 		params.Set("http_probe_auth_capability", "http-probe-auth-v1")
 	}

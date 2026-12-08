@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -12,6 +13,28 @@ import (
 	"github.com/you/aiceberg_agent/internal/common/version"
 	"github.com/you/aiceberg_agent/internal/domain/channel"
 )
+
+func TestExtensionPreviewHeartbeatIsBoundedOnlyOnOptedInVerifiedHub(t *testing.T) {
+	cfg := config.Config{
+		Agent: config.AgentCfg{Token: "fixture"}, APIBaseURL: "https://example.invalid",
+		AgentMode: "hub", AgentID: 70, AgentClientID: 3, ChannelHeartbeatInterval: 30 * time.Second,
+	}
+	t.Setenv("AICEBERG_EXTENSION_PREVIEW_ENABLED", "false")
+	client := NewAgentChannelClient(cfg, testLogger{})
+	if client.heartbeatInterval() != 30*time.Second || slices.Contains(client.capabilities, channel.ExtensionPreviewCapability) {
+		t.Fatal("normal heartbeat or capabilities changed")
+	}
+	t.Setenv("AICEBERG_EXTENSION_PREVIEW_ENABLED", "true")
+	client = NewAgentChannelClient(cfg, testLogger{})
+	if client.heartbeatInterval() != 10*time.Second || !slices.Contains(client.capabilities, channel.ExtensionPreviewCapability) {
+		t.Fatal("preview HUB does not have a heartbeat inside the lease")
+	}
+	cfg.TLSInsecureSkip = true
+	client = NewAgentChannelClient(cfg, testLogger{})
+	if client.heartbeatInterval() != 30*time.Second || slices.Contains(client.capabilities, channel.ExtensionPreviewCapability) {
+		t.Fatal("unverified channel advertised preview support")
+	}
+}
 
 func TestAgentChannelClientOpenSendsDirectPresence(t *testing.T) {
 	var gotAuth string

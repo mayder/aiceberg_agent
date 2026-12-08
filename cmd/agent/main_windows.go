@@ -16,6 +16,7 @@ import (
 	"github.com/you/aiceberg_agent/internal/common/config"
 	"github.com/you/aiceberg_agent/internal/common/logger"
 	"github.com/you/aiceberg_agent/internal/domain/usecase"
+	"github.com/you/aiceberg_agent/internal/platform/extensionprobe"
 )
 
 const serviceName = "AIcebergAgent"
@@ -24,6 +25,9 @@ var configPath = flag.String("config", "", "path to config file (.env|.json|.yam
 var doctor = flag.Bool("doctor", false, "run local channel diagnostics and exit")
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == extensionprobe.WorkerArgument {
+		os.Exit(extensionprobe.Serve(context.Background(), os.Stdin, os.Stdout))
+	}
 	flag.Parse()
 
 	if *doctor {

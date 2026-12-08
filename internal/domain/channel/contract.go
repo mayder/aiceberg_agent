@@ -43,6 +43,8 @@ const (
 	CommandInspectRuntimeConfig    = "inspect_runtime_config"
 	CommandCollectSupportFlare     = "collect_support_flare"
 	CommandDiagnoseSNMPGet         = "diagnose_snmp_get"
+	CommandPreviewExtension        = "preview_extension"
+	ExtensionPreviewCapability     = "extension-preview-v1"
 )
 
 var LegacyHTTPContracts = map[string][]string{
@@ -140,6 +142,7 @@ func AllowedCommandCodes() map[string]struct{} {
 		CommandInspectRuntimeConfig:    {},
 		CommandCollectSupportFlare:     {},
 		CommandDiagnoseSNMPGet:         {},
+		CommandPreviewExtension:        {},
 	}
 }
 

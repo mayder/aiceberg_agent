@@ -150,7 +150,13 @@ push/publicação, homologação, piloto ou atualização de frota nesta entrega
 
 ## [PKG-121] SDK de extensões seguras e teste pré-ativação
 
-Status: planejado. Prioridade: P1. Coordenação: Web PKG-121 e Runtime PKG-25.
+Status: implementação local parcial do manifesto de extensão. Prioridade: P1.
+Coordenação: Web PKG-121 e Runtime PKG-25.
+
+O Agente anuncia `collector-preview-v1` e reutiliza o coletor Agentless
+para a prévia numérica autorizada. Apenas a amostra selecionada forma
+o recibo diagnóstico. O ensaio TCP local comprova reutilização da conexão,
+cancelamento e recusa de comando indevido. O aceite instalado segue aberto.
 
 ### Objetivo
 
@@ -159,8 +165,58 @@ Permitir novos coletores locais sem rebuild do núcleo, mantendo manifesto assin
 ### Lotes
 
 - [ ] definir SDK/manifesto versionado, capabilities, SO/arquitetura, assinatura e revogação;
+- [x] Verificar manifesto v1 assinado, digest aprovado e digest do
+  artefato, identidade, plataforma, SDK, dependências, permissões e
+  revogação informada pela autoridade. Vetor PHP–Go no contrato Web.
+- [x] Disponibilizar a verificação local do SDK (`extension-check`) no
+  mesmo sandbox da prévia. O Runtime valida o recibo canônico gerado
+  pelo comando em teste integrado. A estação pode verificar o WASM
+  para um alvo diferente com `-target-platform`, preservando a
+  validação da plataforma efetiva no Agente instalado.
 - [ ] executar extensão em processo/sandbox isolado, nunca como shell genérico embutido;
+- [x] Executar módulo WebAssembly assinado no perfil de emissão de
+  métricas, com slots próprios e registros tipados limitados aos itens
+  autorizados. Pré-ativação local sem persistência. Esse perfil não
+  concede acesso a rede ou arquivos.
+- [x] Executar a prévia do HUB em subprocesso do binário do Agente,
+  com entrada e saída limitadas e ambiente independente. O HUB mantém
+  verificação de assinatura, circuito e validação do recibo. O ensaio
+  local cobriu encerramento por falha e prazo. Aceite instalado pendente.
+- [x] Habilitar de forma opt-in o comando de prévia no canal do HUB,
+  com ticket opaco, concessão HTTPS restrita e recibo separado da fila
+  de coleta. O Agente atende o ticket em worker separado com fila de
+  uma posição. A rota receptora e o consumo atômico dependem do Runtime.
+- [x] Qualificar o recorte do canal de prévia de extensão, SDK e sandbox
+  sobre o Agente `36b02a3`. Os testes focados com `-race` e os oito
+  cenários Yii–Runtime–Agente com Redis descartável passaram com o código
+  Go da árvore isolada `f6050aefdc8fc34711ed0c2900771e86d96e6206`.
+  Os outros coletores e o piloto em HUB instalado têm aceite separado.
+- [x] Suspender temporariamente uma revisão no ativo após três falhas
+  na mesma janela, inclusive módulo recusado pelo sandbox e saída
+  inválida ou acima do limite. O Agente valida a aprovação e devolve o recibo de
+  recusa e preserva os coletores de rotina.
 - [ ] limitar CPU, memória, tempo, saída, filesystem e rede por capability;
+- [x] Aplicar os limites ao perfil `metrics.emit`: orçamento de execução,
+  prazo, tamanho da saída, memória de uma página e ausência de imports.
+  Um módulo com assinatura válida e manifesto que declara duas páginas
+  é recusado pelo sandbox sem produzir registros. Aceite em HUB instalado
+  pendente.
+- [x] Publicar manualmente a candidata assinada `0.8.72-rc.24`, árvore
+  `9ebd5188b223c58c09474ca1c4c99e058d6438ff`, com o executor de prévia e
+  a base de coletores da rc.23 preservada. Os testes dos pacotes afetados
+  passaram com `-race` e `go vet`. Os cinco instaladores de Linux,
+  macOS e Windows passaram em assinatura Ed25519 e os downloads
+  externos conferiram por SHA-256. Nenhum Agente foi atualizado
+  nesta publicação. A prévia permanece condicionada ao opt-in no HUB.
+- [x] Qualificar a combinação da base rc.24 com a prévia de
+  coletores do portal, árvore `b815a42c86cbffc88934c387004266a1bfba1e55`.
+  O recorte acrescenta o anúncio `collector-preview-v1` e o recibo
+  efêmero, preservando o isolamento do subprocesso de extensão e do
+  Chromium da base assinada. Os testes com `-race` passaram com
+  Chrome real, SNMP simulado, recusa fora do escopo e sandbox do
+  subprocesso. Agente e runner Linux amd64 foram compilados e
+  conferidos por SHA-256. A combinação ainda precisa de versão
+  própria assinada, publicação e homologação no HUB.
 - [ ] reutilizar o adapter produtivo em modo de teste efêmero sem persistir/ativar configuração;
 - [ ] preservar upgrade/rollback do agente sem perder configuração compatível;
 - [ ] testar extensão travada, maliciosa, incompatível, revogada e com saída excessiva.

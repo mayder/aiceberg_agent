@@ -44,6 +44,7 @@ type Request struct {
 	Origin   string `json:"origin"`
 	Digest   string `json:"recipe_sha256"`
 	BudgetMS int    `json:"budget_ms"`
+	ReadOnly bool   `json:"read_only,omitempty"`
 }
 
 func (r Request) Valid() bool {

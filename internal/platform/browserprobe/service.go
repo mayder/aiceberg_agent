@@ -107,6 +107,14 @@ func (s service) handle(ctx context.Context, request browserjourney.Request) Rec
 		receipt.Outcome = "not_allowed"
 		return receipt
 	}
+	if request.ReadOnly {
+		for _, step := range journey.Steps {
+			if step.Action != "navigate" && step.Action != "expect_text" {
+				receipt.Outcome = "not_allowed"
+				return receipt
+			}
+		}
+	}
 	select {
 	case s.slot <- struct{}{}:
 		defer func() { <-s.slot }()

@@ -71,7 +71,7 @@ func (p Program) Run(parent context.Context, input []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return transform(ctx, module, input)
+	return transform(ctx, module, input, MaxValueBytes)
 }
 
 func newRuntime(ctx context.Context) wazero.Runtime {
@@ -95,7 +95,7 @@ func instantiate(ctx context.Context, runtime wazero.Runtime, raw []byte) (api.M
 	return module, nil
 }
 
-func transform(ctx context.Context, module api.Module, input []byte) ([]byte, error) {
+func transform(ctx context.Context, module api.Module, input []byte, maxOutput uint32) ([]byte, error) {
 	memory := module.ExportedMemory("memory")
 	entry := module.ExportedFunction("transform")
 	if memory == nil || entry == nil || !memory.Write(0, input) {
@@ -109,7 +109,7 @@ func transform(ctx context.Context, module api.Module, input []byte) ([]byte, er
 		return nil, ErrTimeout
 	}
 	size := uint32(result[0])
-	if size == 0 || size > MaxValueBytes {
+	if size == 0 || size > maxOutput {
 		return nil, ErrValueLimit
 	}
 	raw, ok := memory.Read(0, size)

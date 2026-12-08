@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -62,6 +63,9 @@ func NewAgentChannelClient(cfg config.Config, log logger.Logger) *AgentChannelCl
 		hostname:     hostname,
 		capabilities: DefaultChannelCapabilities(cfg.Mode()),
 		newSessionID: randomChannelSessionID,
+	}
+	if config.ExtensionPreviewEnabled(cfg) && httpx.VerifiedHTTPS(cfg.APIBaseURL, cfg.TLSInsecureSkip) {
+		client.capabilities = append(client.capabilities, channel.ExtensionPreviewCapability)
 	}
 	client.initStatus()
 	return client
@@ -225,10 +229,7 @@ func (c *AgentChannelClient) run(ctx context.Context, mode string) {
 }
 
 func (c *AgentChannelClient) heartbeatLoop(ctx context.Context, sessionID, mode string, lastLatencyMs int64) error {
-	interval := c.cfg.ChannelHeartbeatInterval
-	if interval <= 0 {
-		interval = 30 * time.Second
-	}
+	interval := c.heartbeatInterval()
 	identity := schedule.Identity(c.cfg.AgentInstallationID, c.cfg.AgentClientID, c.cfg.AgentID, c.hostname)
 	ticker := schedule.NewPeriodicTimer(identity, "channel-heartbeat", interval)
 	defer ticker.Stop()
@@ -247,6 +248,19 @@ func (c *AgentChannelClient) heartbeatLoop(ctx context.Context, sessionID, mode 
 			c.recordHeartbeat(mode, sessionID, latencyMs)
 		}
 	}
+}
+
+func (c *AgentChannelClient) heartbeatInterval() time.Duration {
+	interval := c.cfg.ChannelHeartbeatInterval
+	if interval <= 0 {
+		interval = 30 * time.Second
+	}
+	if slices.Contains(c.capabilities, channel.ExtensionPreviewCapability) {
+		// Leave room within the preview's 30-second ticket window for
+		// claim, execution and result delivery after the next heartbeat.
+		return min(interval, 10*time.Second)
+	}
+	return interval
 }
 
 func (c *AgentChannelClient) open(ctx context.Context, sessionID, mode string) (int64, error) {

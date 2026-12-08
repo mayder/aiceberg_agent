@@ -9,10 +9,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/you/aiceberg_agent/internal/common/config"
+	"github.com/you/aiceberg_agent/internal/data/remote"
 	"github.com/you/aiceberg_agent/internal/domain/browserjourney"
 	"github.com/you/aiceberg_agent/internal/domain/entities"
 	"github.com/you/aiceberg_agent/internal/domain/monitoring"
@@ -38,6 +41,12 @@ onclick="document.querySelector('output').innerText='Reading updated'">Refresh</
 	}))
 	defer app.Close()
 	dir := serviceFixtureDir(t)
+	profiles := filepath.Join(dir, "profiles")
+	if err := os.Mkdir(profiles, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", profiles)
+	t.Setenv("AICEBERG_BROWSER_JITLESS", "0")
 	socket := filepath.Join(dir, "runner.sock")
 	recipe := testRecipe(app.URL)
 	digest := writeServiceFixture(t, dir, recipe)
@@ -56,6 +65,7 @@ onclick="document.querySelector('output').innerText='Reading updated'">Refresh</
 		}
 	})
 	waitForRunnerSocket(t, socket)
+	verifyRunnerAdvertisedWithoutNavigation(t, &hits)
 
 	job := entities.AgentlessJob{
 		Tipo: "browser", ClienteID: 3, AtivoID: 42, CheckID: 90, BaseIntervalSec: 60,
@@ -89,13 +99,63 @@ onclick="document.querySelector('output').innerText='Reading updated'">Refresh</
 		t.Fatalf("unexpected re-execution of fixture: %d hits", hits.Load())
 	}
 
-	stall.Store(true)
-	recipe.BudgetMS = 1000
+	storedSteps := recipe.Steps
+	recipe.Steps = []Step{storedSteps[0], {Action: "expect_text", TestID: "state", Text: "Pending"}}
 	job.Config["recipe_sha256"] = writeServiceFixture(t, dir, recipe)
+	readOnly := agentless.RunJob(t.Context(), job)
+	if readOnly.Status != "ok" || readOnly.MonitoringSamples == nil || len(readOnly.MonitoringSamples.Samples) != 2 ||
+		readOnly.MonitoringSamples.Samples[0].Value == nil || *readOnly.MonitoringSamples.Samples[0].Value != 2 {
+		t.Fatalf("HUB did not accept the navigation and assertion receipt: %s", readOnly.Code)
+	}
+	verifyReadOnlyBrowserPreview(t, dir, job, recipe, storedSteps, readOnly.MonitoringSamples.Samples[0], &hits)
+
+	stall.Store(true)
+	recipe.Steps = storedSteps
+	recipe.BudgetMS = 2500
+	job.Config["recipe_sha256"] = writeServiceFixture(t, dir, recipe)
+	beforeTimeout := hits.Load()
 	timeout := agentless.RunJob(context.Background(), job)
 	if timeout.Code != "browser_timeout" || timeout.ProbeReport == nil ||
-		timeout.ProbeReport.Outcome != "timeout" || timeout.ProbeReport.Reason != "budget" {
-		t.Fatalf("runner budget timeout lost its canonical classification: code=%s", timeout.Code)
+		timeout.ProbeReport.Outcome != "timeout" || timeout.ProbeReport.Reason != "budget" || hits.Load() != beforeTimeout+1 {
+		t.Fatalf("active navigation did not reach the runner budget: code=%s, hits=%d", timeout.Code, hits.Load()-beforeTimeout)
+	}
+	profileRoot := profiles
+	if runtime.GOOS == "linux" {
+		profileRoot = dir
+	}
+	if remaining, err := filepath.Glob(filepath.Join(profileRoot, "aiceberg-browser-probe-*")); err != nil || len(remaining) != 0 {
+		t.Fatalf("runner left a Chromium profile after timeout: count=%d, err=%v", len(remaining), err)
+	}
+	stall.Store(false)
+	recipe.BudgetMS = 12000
+	job.Config["recipe_sha256"] = writeServiceFixture(t, dir, recipe)
+	if got := agentless.RunJob(t.Context(), job); got.Status != "ok" || hits.Load() != beforeTimeout+2 {
+		t.Fatalf("runner did not accept the next job after timeout: %s", got.Code)
+	}
+}
+
+func verifyReadOnlyBrowserPreview(t *testing.T, dir string, job entities.AgentlessJob, recipe Journey,
+	clickRecipe []Step, selected monitoring.Sample, hits *atomic.Int64,
+) {
+	t.Helper()
+	job.CommandID, job.CorrelationID = "agentless-check-browser-preview", "agentless-check-browser-preview"
+	job.CollectorPreview = &entities.CollectorPreviewRequest{ItemKey: selected.ItemKey, Unit: selected.Unit}
+	preview := agentless.RunJob(t.Context(), job)
+	raw, err := json.Marshal(preview.Payload["collector_preview_sample_v1"])
+	var sample struct {
+		ItemKey string  `json:"item_key"`
+		Value   float64 `json:"value"`
+	}
+	if err != nil || json.Unmarshal(raw, &sample) != nil || sample.ItemKey != selected.ItemKey || sample.Value != 2 ||
+		preview.Status != "ok" || preview.MonitoringSamples != nil || preview.Payload["diagnostic_probe"] != true {
+		t.Fatalf("invalid browser preview: %s, %s", preview.Code, raw)
+	}
+	before := hits.Load()
+	recipe.Steps = clickRecipe
+	job.Config["recipe_sha256"] = writeServiceFixture(t, dir, recipe)
+	preview = agentless.RunJob(t.Context(), job)
+	if preview.Code != "browser_not_allowed" || hits.Load() != before {
+		t.Fatalf("browser preview dispatched an interactive recipe: %s", preview.Code)
 	}
 }
 
@@ -118,6 +178,26 @@ func TestBrowserServiceRefusesUnapprovedOriginAndBackpressureKeepsScope(t *testi
 	runner.slot <- struct{}{}
 	if got := runner.handle(context.Background(), request); got.Outcome != "busy" || !got.Matches(request) {
 		t.Fatalf("unexpected backpressure receipt: %+v", got)
+	}
+}
+
+func verifyRunnerAdvertisedWithoutNavigation(t *testing.T, hits *atomic.Int64) {
+	t.Helper()
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.URL.Query().Get("browser_probe_capability"); got != "browser-probe-v1" {
+			t.Errorf("running sidecar capability = %q", got)
+		}
+		_, _ = w.Write([]byte(`{"status":"ok","count":0,"jobs":[]}`))
+	}))
+	defer api.Close()
+	client := remote.NewAgentlessHubClient(config.Config{
+		APIBaseURL: api.URL, Agent: config.AgentCfg{Token: "fixture-token"}, AgentClientID: 3, AgentID: 42,
+	})
+	if _, err := client.FetchJobs(t.Context(), 1, true, 60); err != nil {
+		t.Fatal(err)
+	}
+	if hits.Load() != 0 {
+		t.Fatal("readiness probe unexpectedly navigated to the monitored page")
 	}
 }
 

@@ -570,6 +570,12 @@ func Run(ctx context.Context, cfg config.Config, log logger.Logger) error {
 	))
 	if mode == "direct" || mode == "hub" || mode == "relay" {
 		channelClient := usecase.NewAgentChannelClient(cfg, log)
+		var submitExtensionPreview func(channel.Envelope)
+		if extensionPreview := agentlessremote.NewExtensionPreviewClient(cfg); extensionPreview != nil {
+			submit, stop := startExtensionPreviewWorker(ctx, cfg, extensionPreview, log)
+			submitExtensionPreview = submit
+			defer stop()
+		}
 		activeChannelClient = channelClient
 		channelClient.SetCommandHandler(func(runCtx context.Context, envelope channel.Envelope) error {
 			code := channelEnvelopeCode(envelope)
@@ -585,6 +591,12 @@ func Run(ctx context.Context, cfg config.Config, log logger.Logger) error {
 					"command_code", code,
 					"err", "command_not_allowed",
 				))
+				return nil
+			}
+			if code == channel.CommandPreviewExtension {
+				if submitExtensionPreview != nil {
+					submitExtensionPreview(envelope)
+				}
 				return nil
 			}
 			if code == channel.CommandCollectNow {

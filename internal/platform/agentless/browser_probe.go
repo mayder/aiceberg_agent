@@ -29,7 +29,7 @@ func runBrowserProbe(ctx context.Context, job entities.AgentlessJob) Result {
 
 func runConfiguredBrowser(ctx context.Context, job entities.AgentlessJob, selection monitoring.BrowserSelection) Result {
 	request := browserjourney.Request{Contract: browserjourney.RunContract, Origin: job.Endpoint.Endereco,
-		Digest: selection.Digest, BudgetMS: int(job.ProbePolicy.BudgetMS),
+		Digest: selection.Digest, BudgetMS: int(job.ProbePolicy.BudgetMS), ReadOnly: job.CollectorPreview != nil,
 		Scope: browserjourney.Scope{ClientID: int64(job.ClienteID), AssetID: int64(job.AtivoID),
 			CheckID: int64(job.CheckID), EndpointID: int64(job.Endpoint.ID)}}
 	if !request.Valid() {
