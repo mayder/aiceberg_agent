@@ -25,10 +25,11 @@ class MacUpdaterTest(unittest.TestCase):
         self.candidate = self.directory / 'candidate'
         self.backup = self.directory / 'backup'
         self.calls = self.directory / 'calls'
+        self.macos_machine = 'x86_64' if platform.machine() == 'x86_64' else 'arm64'
         self.archive('new-binary')
 
     def archive(self, content, name=None):
-        arch = 'arm64' if platform.machine() == 'arm64' else 'amd64'
+        arch = 'arm64' if self.macos_machine == 'arm64' else 'amd64'
         with tarfile.open(self.package, 'w:gz') as archive:
             info = tarfile.TarInfo(name or f'aiceberg-agent-darwin-{arch}/aiceberg_agent')
             data = content.encode()
@@ -40,9 +41,10 @@ class MacUpdaterTest(unittest.TestCase):
                       BACKUP=self.backup, CALLS=self.calls, PLIST=self.directory / 'agent.plist',
                       UPDATE_VERSION='1.2.3', FROM_VERSION='1.2.2', EXPECTED_VERSION='1.2.3',
                       UPDATE_SHA=hashlib.sha256(self.package.read_bytes()).hexdigest(),
-                      HEALTH_URL='http://127.0.0.1:8081/health')
+                      HEALTH_URL='http://127.0.0.1:8081/health', MACOS_MACHINE=self.macos_machine)
         setup = '\n'.join(f'{key}={shlex.quote(str(value))}' for key, value in values.items())
-        command = f'source {shlex.quote(str(SCRIPT))}\n{setup}\n{body}'
+        machine = 'uname() { if [[ "$*" == -m ]]; then printf "%s\\n" "$MACOS_MACHINE"; else command uname "$@"; fi; }'
+        command = f'source {shlex.quote(str(SCRIPT))}\n{setup}\n{machine}\n{body}'
         return subprocess.run(['/bin/bash', '-c', command], capture_output=True, text=True, timeout=10)
 
     def test_valid_package_and_successful_restart(self):

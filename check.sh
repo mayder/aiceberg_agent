@@ -22,6 +22,8 @@ log_macos_checks() {
   fi
 }
 log_macos_checks
+bash -n scripts/linux/aiceberg-agent-apply-update.sh
+PYTHONDONTWRITEBYTECODE=1 python3 scripts/test_linux_updater.py
 PYTHONDONTWRITEBYTECODE=1 python3 scripts/test_linux_docker_inventory_dpkg.py
 
 if [[ -f .env ]]; then

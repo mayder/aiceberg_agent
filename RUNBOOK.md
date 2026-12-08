@@ -830,6 +830,47 @@ Rollback: desligar logs por `OSLOG_ENABLED=false`, remover overrides `aiceberg.*
 5. Rodar smoke test.
 6. Monitorar logs.
 
+### Confinamento SELinux do runner de navegador no Linux
+
+Os arquivos `scripts/linux/aiceberg_browser_probe.te` e
+`scripts/linux/aiceberg_browser_probe.fc` definem o domínio
+`aiceberg_browser_probe_t` para o runner. Ao executar o binário dedicado
+sob `/opt/aiceberg-browser`, o Chromium passa ao domínio
+`aiceberg_browser_chromium_t`. Esse domínio mantém o sandbox de namespace
+e pode inspecionar seus próprios subprocessos. A leitura de receitas e as
+conexões de saída pertencem ao runner. O Chromium escuta DevTools em
+loopback, opera no perfil temporário da jornada e usa o modo sem JIT.
+Mantenha a instalação do Chromium sob propriedade administrativa, com
+leitura e execução para a conta da unidade e escrita restrita ao administrador.
+
+Em laboratório equivalente ao HUB, compile com `checkmodule -M -m` e
+empacote o módulo e os contextos com `semodule_package`. Confira os
+contextos anteriores dos quatro caminhos antes de instalar o módulo do
+piloto e use `restorecon` apenas nesses caminhos. Confira o contexto
+efetivo do socket em `/run/aiceberg-browser-probe`. No Oracle Linux, a
+regra de equivalência consulta o caminho canônico `/var/run`. Confira o
+resultado com `scripts/check-browser-linux-network.py --check-installed`
+e a lista exata de IPs aprovada. A verificação exige que o PID ativo use
+o mesmo executável atualmente instalado em `/usr/local/bin`. Também
+confere a lista exata carregada pelo systemd e o bloqueio padrão em IPv4
+e IPv6. A política carregada deve separar os domínios e impedir que o
+Chromium rastreie o runner, leia receitas ou inicie conexões TCP. Execute
+a checagem instalada com acesso à política SELinux e
+ao cgroup v2 do serviço. O verificador usa `bpftool` para confirmar
+que os filtros de entrada e saída do systemd estão anexados ao cgroup
+do PID ativo. A presença dos filtros complementa a jornada que comprova
+o bloqueio efetivo de um destino fora da lista.
+
+Qualifique a jornada pelo socket, o recibo da origem aprovada e a recusa
+da origem fora da lista, com SELinux Enforcing. Correlacione recusas com
+o AVC do processo. A compilação do módulo sozinha não qualifica a
+navegação instalada.
+
+Para reverter o piloto, pare apenas a unidade do navegador, remova o
+módulo `aiceberg_browser_probe` e restaure os contextos anteriores dos
+caminhos do piloto. Confirme o retorno dos contextos e preserve o Agente
+e as demais unidades.
+
 ### Publicação assinada do agente
 
 A chave privada oficial fica fora do repositório e nunca deve ser copiada para pacote, agente, servidor web ou log. O build recebe apenas o caminho local por variável de ambiente:

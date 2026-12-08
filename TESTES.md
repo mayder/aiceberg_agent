@@ -296,6 +296,13 @@ Regra principal: teste não pode depender de dado real instável, estado manual 
 - Falha produtiva/controlada em 24/06/2026: agente Linux `1` revelou `.part` inválido seguido de `416 Requested Range Not Satisfiable`; a versão `0.8.31` removeu o parcial e baixou limpo. Agente Windows `71` recebeu probe `0.8.32-probe` com SHA inválido, reportou `self_update_apply_failed`/`sha256 mismatch`, limpou a pendência no backend e permaneceu executando `0.8.31`.
 - Hotfix ACK de ingestão `0.8.39`: validar `go test ./internal/domain/usecase -run 'TestFlushOutbox_(RetainsBatchWhenIngestDidNotPersist|AcksDuplicateEnvelopeSkip)' -count=1 -v`; o flush não deve remover da outbox quando o backend responder HTTP 200 com `received=0`, `skipped=1` e motivo não idempotente, como `persist_failed`.
 - Hotfix destino Linux `0.8.40`: validar `bash -n scripts/linux/aiceberg-agent-update-launcher.sh scripts/linux/aiceberg-agent-apply-update.sh` e `go test ./internal/domain/usecase -run 'TestSelfUpdate_(RunCommand|ReportPendingResultMarksVersionMismatchAfterRollback|ReportPendingResultConfirmsVersionAfterReconnect|ApplyFailureReportsExitCodeCooldownAndClearsPending|SnapshotIncludesPendingStateMetadata)' -count=1 -v`; o update deve instalar no mesmo binário que o serviço está executando.
+- `python3 scripts/test_linux_updater.py` confirma que um restart configurado
+  que falha restaura o binário anterior e executa o mesmo comando no rollback,
+  sem cair em systemd, SysV ou execução manual. Em Linux, também confirma
+  que um PID anterior ainda vivo não valida o binário recém-instalado.
+  Os dois casos passaram em Linux arm64 com a VM de laboratório existente.
+  Incluir um JAR da candidata no pacote preservou o JAR provisionado
+  durante o rollback. Nenhum serviço real foi iniciado ou reiniciado.
 - Hotfix identidade/outbox/update-report `0.8.42`: validar `go test ./internal/domain/usecase -run 'Test(CollectAndBuffer|CachedIdentityHeaderProvider|FlushOutbox|SelfUpdate_ReportIncludesDownloadMetadata)' -count=1 -v`; coletores devem renovar `X-Agent-Identity`, replay local da outbox deve trocar credencial expirada antes do envio, envelopes `meta.via=hub` devem preservar a identidade original, e `update-report` deve autenticar com identidade atual.
 - Healthcheck Windows `0.8.32`: script `scripts/windows/aiceberg-agent-apply-update.ps1` passou a aceitar `-HealthUrl`/`AICEBERG_AGENT_HEALTH_URL`, exigir HTTP 2xx quando informado e restaurar backup se o serviço subir sem ficar saudável. Validação local de sintaxe PowerShell depende de `pwsh`/Windows; neste host macOS sem `pwsh`, a cobertura automatizada fica em `./check.sh` e validação real Windows no rollout.
 - Hardening Linux `0.8.33`: `go test ./internal/domain/usecase ./internal/platform/collectors/sysmetrics -run 'TestSelfUpdate_ClearsCurrentVersionPendingStateBeforeNewUpdate|TestSelfUpdate_(ReportPendingResultMarksVersionMismatchAfterRollback|ReportPendingResultConfirmsVersionAfterReconnect|ApplyFailureReportsExitCodeCooldownAndClearsPending|DownloadRestartsWhenPartialRangeIsNotSatisfiable)|TestBoundedContext|TestCollect_RespectsPrefs' -count=1 -v` passou em 24/06/2026 cobrindo limpeza de estado pendente obsoleto, timeout local dos coletores caros e regressões principais de self-update.
@@ -721,8 +728,9 @@ Evidência 2026-06-20:
 ## Agentless — capacidade e OIDs (16/09/2026)
 
 `TestAgentlessOutboxRuntimeEvidenceUsesAdmissionWithoutConsumingData` abre
-uma fila Bolt descartável e verifica que o diagnóstico lê a contagem e a
-folga de admissão, preserva o item, sinaliza fila fechada e omite a seção
+uma fila Bolt descartável e verifica que o diagnóstico lê a contagem,
+os bytes pendentes, os limites e a folga de admissão na mesma consulta.
+Preserva o item, sinaliza fila fechada e omite a seção
 quando o coletor está ausente.
 
 `TestAgentlessHubClientOnlyRequestsStrictDueTimeForOptedInRoutine`
