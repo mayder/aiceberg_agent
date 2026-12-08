@@ -2089,3 +2089,152 @@ A coleta dpkg também confere a identidade do pacote-fonte. O teste
 controlado preserva a versão nativa de recompilação binária sem
 associá-la ao EVR da fonte. O ensaio Debian nativo valida a associação
 de libc6 a glibc quando dpkg prova igualdade textual da versão.
+
+### Privacidade dos recibos de política do Discovery
+
+`TestAgentlessDiscoveryKeepsInvalidPolicyValuesOutOfDebugAndOutbox`
+exercita seis erros de configuração pela execução do HUB e a fila Bolt.
+O código e a mensagem identificam o erro de validação. O recibo e o
+debug omitem o valor que causou a rejeição.
+
+### Anúncio de OpenMetrics e Jolokia autenticados pelo HUB
+
+`go test -race ./internal/data/remote -run TestAgentlessHubOnlyAdvertisesHTTPAuthWithReadablePrivateProfiles -count=1`
+confirma a retirada do anúncio autenticado quando o perfil está ausente,
+exposto ao grupo, acima do limite ou é um link simbólico. O HUB recupera
+o anúncio na consulta seguinte e preserva os anúncios públicos.
+
+### Confirmação de entrega Agentless
+
+`TestCollectCommandRetriesQueuedObservationWithoutCollectingAgain`
+confirma que um HTTP 200 sem `saved`, com `saved` nulo, com JSON
+truncado ou com conteúdo extra mantém a observação no Bolt. Após
+reabrir a fila, o HUB envia a mesma chave de deduplicação, sem solicitar
+outro job, e remove a observação só quando a API confirma a quantidade
+enviada. O teste de erro de transporte também confirma que a URL
+configurada não entra na mensagem e que o cancelamento continua
+identificável pelo chamador.
+
+### Anúncio de JMX direto pelo HUB
+
+Em 07/12/2026, o `./check.sh` do checkout integrado também passou em
+macOS arm64, com lint, `go vet`, testes Go e autotestes dos atualizadores.
+A validação incluiu as mudanças locais de navegador, relay e extensões.
+A candidata isolada de JMX continua com prova de empacotamento própria.
+
+O pré-voo com `scripts/check-jmx-collector.py --runtime-only` passou
+com os executáveis absolutos do Java 17 e 21, sem `JAVA_HOME`, sem
+compiladores no `PATH` e sem conexão JMX. O modo conferiu o checksum e
+o recibo de partida. Checksum ausente, JAR alterado e executável que não
+produz o recibo foram recusados.
+O pré-voo exige `--expected-sha256` derivado do instalador verificado e
+confere a versão do Java que o HUB usará. A prova com OpenJDK 21 passou
+com o digest correto, recusou digest ausente ou divergente e recusou um
+executável que anunciava Java 11 embora delegasse a execução do JAR ao
+Java 21. Permissões de grupo/outros, links e arquivos não regulares no
+JAR instalado também são recusados antes do JRE.
+
+O mesmo JAR compilado para Java 17 e conferido por SHA-256 passou com
+OpenJDK 17.0.17 e 21.0.11 em macOS arm64. Em ambos, o executor de coletas
+do Agente devolveu as seis amostras da JVM real, com identificadores,
+unidades, escopo e validade do check. O ensaio também recusou porta RMI
+não autorizada, CA desconhecida, hostname divergente, senha incorreta e
+perfil de outro cliente. O aceite do serviço instalado continua separado.
+Compilar o mesmo código com Temurin 17.0.17 e OpenJDK 21.0.11 gerou
+SHA-256 diferentes mesmo com `--release 17`. O SHA-256 de instalação
+deve vir do pacote assinado usado no HUB.
+Em 07/12/2026, os testes Go da árvore candidata
+`58a96b057e77bc1a1c98c5a8f5394ec5c83bf7ce` passaram em Ubuntu arm64
+com Go 1.26.10, incluindo o anúncio JMX e a leitura de arquivo privado.
+O teste de DNF usa um PATH vazio para evitar o APT do laboratório.
+A execução Go não substitui a assinatura ou o recibo do HUB 70.
+Na mesma árvore, a compilação para Linux amd64 produziu os quatro
+executáveis do instalador: Agente, runner de navegador, inventário
+containerd e inventário do runtime PHP. Cada cabeçalho ELF foi conferido.
+O JAR da árvore compilou para Java 17 com SHA-256
+`7819cb9497d9f06d6496a49d0737cdedbdc71d9e8ac14489792f91beb8ab3017`
+e passou no pré-voo com OpenJDK 17.0.17. Os artefatos desse ensaio foram
+descartados ao final.
+O `./check.sh` passou em Ubuntu arm64 na árvore isolada
+`7f5123bacb047e66a8885b5e24e4347f3fbde97e`. A montagem temporária
+conferiu o conteúdo pelo Git com índice próprio e sem alterar o
+checkout. O lint 2.10.1 retornou zero problemas. O teste do atualizador
+simulou a arquitetura do macOS e a regra PHP de inventário conservou o
+mesmo padrão de expressão regular.
+A reaplicação do patch sobre `36b02a36` em índice separado reproduziu
+esse mesmo identificador de árvore. O índice do checkout continuou
+limpo. O empacotador da árvore candidata inclui o JAR de JMX e mantém
+fora os fontes de política SELinux ainda em validação para o navegador.
+O empacotador da mesma árvore gerou os cinco instaladores em laboratório.
+O assinador conferiu as cinco assinaturas com uma chave descartável e
+todos os SHA-256 dos compactados passaram. Os quatro arquivos Linux e
+macOS levaram o mesmo JAR privado e o checksum correspondente. Nenhum
+instalador ou chave desse ensaio foi publicado.
+A validação do empacotador passou com um arquivo de teste íntegro e
+recusou três variantes: JAR ausente, checksum ausente e JAR alterado.
+O arquivo Linux amd64 público da `0.8.72-rc.20` confere com o SHA-256
+do manifesto da versão e ainda não contém o executor JMX.
+Após a mudança no empacotador, o build local completo passou com uma
+chave descartável Ed25519. Foram validadas as cinco assinaturas e os
+cinco hashes. Os quatro arquivos Linux/macOS trouxeram o mesmo JAR
+com permissão privada e checksum correspondente. A chave de teste e
+os arquivos do ensaio foram removidos.
+
+`go test -race ./internal/data/remote -run TestAgentlessHubOnlyAdvertisesJMXWithLocalPrerequisites -count=1`
+prova a consulta de jobs sem capability quando falta o Java, seu binário
+falha ou indica versão abaixo de 17, o JAR está alterado ou é um link,
+ou o arquivo de perfis
+tem acesso de grupo, é um link ou
+ultrapassa o limite de tamanho do coletor. O anúncio verifica os
+metadados do perfil sem ler as credenciais. Ao corrigir o estado local,
+a próxima consulta anuncia o coletor. A JVM é invocada uma única vez
+nas consultas repetidas com o mesmo executável.
+`TestJMXJavaVersionTimeoutAllowsImmediateRetry` confirma que um Java
+travado é interrompido após dois segundos e que a próxima consulta
+pode revalidar o mesmo executável imediatamente.
+
+### Anúncio do runner de navegador pelo HUB
+
+O empacotador verifica o binário do runner nos quatro tarballs Unix,
+além da unidade systemd e dos dois arquivos da política SELinux nos
+tarballs Linux. A fixture recusou política ausente e alterada. A
+execução local com chave descartável conferiu cinco hashes e cinco
+assinaturas e encontrou o runner executável nos Linux amd64 e arm64.
+Chave e artefatos desse ensaio foram descartados.
+
+`go test -race ./internal/data/remote -run TestAgentlessHubAdvertisesBrowserOnlyWhenRunnerResponds -count=1`
+confirma que um socket ausente, silencioso ou abandonado não anuncia
+capacidade. O HUB envia uma requisição vazia à rota Unix do runner e
+espera a recusa de validação em até 150 ms. Essa resposta é compatível
+com a rota já publicada e não dispara uma jornada.
+`TestBrowserServiceRunsTheApprovedRecipeFromTheHub` confirma o anúncio
+com o runner real e zero acessos ao destino durante a sondagem.
+
+### TLS nativo para atribuição SNMP
+
+`go test -race ./internal/bootstrap ./internal/interfaces/hub ./internal/data/remote -run 'HubAssignment|RelayAssignment' -count=1`
+cobre a conexão TLS com o listener dedicado, encaminhamento com prova do
+HUB, recibo de entrega, recusa de HTTP, restrição das rotas e seleção do
+endereço dedicado sem alterar o endereço do diagnóstico. A validação em
+campo exige certificado aceito pelo relay e recibos naturais pelo HUB
+instalado.
+O mesmo teste carrega certificado e chave de arquivos, exercita o
+encerramento do listener e confirma a liberação da porta quando o
+certificado está ausente.
+O carregamento da chave recusa permissões de grupo e links simbólicos
+no HUB Linux/macOS. O teste usa um par descartável e verifica que o
+arquivo protegido pode iniciar o listener.
+A inicialização do worker usa a mesma validação de endereço do cliente.
+O teste confirma que um HUB legado em HTTP pode coexistir com a
+atribuição por HTTPS. Se o endereço dedicado for inválido ou a
+verificação de certificado estiver desligada, o worker permanece inativo.
+
+### Prévia numérica de coleta
+
+`go test -race ./internal/platform/agentless -run '^TestCollectorPreview' -count=1`
+confirma que o TCP usa a conexão do coletor, devolve uma única amostra
+autorizada e não transporta uma observação de rotina. Confere descarte
+do payload, cancelamento e recusa de HTTP POST.
+`TestBrowserServiceRunsTheApprovedRecipeFromTheHub` também confere a
+prévia por socket com Chrome real. O recibo contém só a amostra
+selecionada e o runner recusa uma receita com clique sem fazer GET.

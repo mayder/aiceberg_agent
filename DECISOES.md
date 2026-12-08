@@ -970,3 +970,29 @@ repita a mesma coleta depois de reiniciar. A consulta completa
 existente é quem confirma presença, remoção e cobertura. Retentativas
 de entrega mantêm a prioridade e o próprio intervalo. Fontes sem
 metadados de base confiáveis seguem o agendamento periódico.
+
+## DEC-20261206-01 — Limite de bundles do runner de navegador
+
+O runner aceita até 2 MiB por resposta para scripts e estilos
+classificados pelo Chromium. Os bundles medidos no login do Inspect HML
+têm 1.719.462 e 1.481.998 bytes. Documentos e demais tipos continuam com
+1 MiB por resposta. Todos os corpos compartilham o teto de 8 MiB, com
+quatro requisições simultâneas e validação da mesma origem, do IP e do TLS.
+O rollback pode usar o runner anterior e retomar um alvo compatível com
+o limite de 1 MiB.
+
+## DEC-20261207-01 — Processo dedicado à prévia de extensão
+
+O HUB valida a autoridade, a assinatura e o escopo antes de acionar o
+modo de prévia do próprio executável do Agente. Cada execução usa um
+subprocesso com entrada e saída limitadas por pipe. Ele recebe o WASM,
+a amostra e os limites, com ambiente do Agente e credenciais fora do
+protocolo. O subprocesso inicia antes do carregamento da configuração,
+aplica o sandbox existente e termina após uma resposta.
+
+O processo do HUB mantém o circuito por revisão e ativo e valida as
+amostras antes de devolver o resultado pelo canal existente. Se o
+subprocesso falhar, o HUB envia a recusa enquanto a concessão estiver
+vigente. O rollback usa a versão anterior do Agente e, se necessário,
+desabilita a emissão da prévia no recorte enquanto a combinação de
+versões é conferida.
