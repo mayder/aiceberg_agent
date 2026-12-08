@@ -641,7 +641,7 @@ func parseDiscoveryPolicy(cfg map[string]any, timeoutMs int) (discoveryPolicy, e
 	case "active", "active_assisted", "assisted", "discovery_assisted":
 		mode = "active_assisted"
 	default:
-		return p, fmt.Errorf("mode inválido: %s", modeRaw)
+		return p, errors.New("mode inválido")
 	}
 	activeOptIn := false
 	if v, ok := getBool(source, "active_opt_in"); ok {
@@ -675,12 +675,12 @@ func parseDiscoveryPolicy(cfg map[string]any, timeoutMs int) (discoveryPolicy, e
 	}
 	for _, cidr := range p.AllowedCIDRs {
 		if !isValidCIDR(cidr) {
-			return p, fmt.Errorf("CIDR permitido inválido: %s", cidr)
+			return p, errors.New("CIDR permitido inválido")
 		}
 	}
 	for _, cidr := range p.BlockedCIDRs {
 		if !isValidCIDR(cidr) {
-			return p, fmt.Errorf("CIDR bloqueado inválido: %s", cidr)
+			return p, errors.New("CIDR bloqueado inválido")
 		}
 	}
 
@@ -745,7 +745,7 @@ func parseDiscoveryPolicy(cfg map[string]any, timeoutMs int) (discoveryPolicy, e
 		}
 		for _, segment := range p.TargetSegments {
 			if !isSegmentInAllowlist(segment, p.AllowlistSegments) {
-				return p, fmt.Errorf("segmento fora da allowlist: %s", segment)
+				return p, errors.New("segmento fora da allowlist")
 			}
 		}
 	}
@@ -756,7 +756,7 @@ func parseDiscoveryPolicy(cfg map[string]any, timeoutMs int) (discoveryPolicy, e
 	switch fingerprintProfile {
 	case "passive", "safe", "aggressive":
 	default:
-		return p, fmt.Errorf("fingerprint_profile inválido: %s", fingerprintProfile)
+		return p, errors.New("fingerprint_profile inválido")
 	}
 	if v, ok := getBool(source, "allow_aggressive_fingerprint"); ok && v {
 		fingerprintProfile = "aggressive"
@@ -808,7 +808,7 @@ func parseDiscoveryPolicy(cfg map[string]any, timeoutMs int) (discoveryPolicy, e
 		p.WindowTimezone = "UTC"
 	}
 	if _, err := time.LoadLocation(p.WindowTimezone); err != nil {
-		return p, fmt.Errorf("window_timezone inválido: %s", p.WindowTimezone)
+		return p, errors.New("window_timezone inválido")
 	}
 	if (p.WindowStart != "" || p.WindowEnd != "") && (!isValidHHMM(p.WindowStart) || !isValidHHMM(p.WindowEnd)) {
 		return p, errors.New("window_start/window_end devem estar no formato HH:MM")
