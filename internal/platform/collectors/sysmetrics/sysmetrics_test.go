@@ -136,6 +136,7 @@ func TestBoundedContextKeepsShorterParentDeadline(t *testing.T) {
 
 func TestLinuxSecurityUpdatesSkipsDnfByDefault(t *testing.T) {
 	t.Setenv("AICEBERG_AGENT_ENABLE_DNF_UPDATEINFO", "")
+	t.Setenv("PATH", t.TempDir())
 
 	got := linuxSecurityUpdates(time.Second)
 	if got.Source != "dnf" {
