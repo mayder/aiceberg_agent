@@ -4,11 +4,38 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"os"
+	"strings"
 )
 
 type RelaySNMPAssignmentSettings struct {
 	HubID     int64
 	PublicKey ed25519.PublicKey
+}
+
+type RelaySNMPAssignmentTLS struct {
+	Addr, CertFile, KeyFile string
+}
+
+func (c Config) RelaySNMPAssignmentTLS() RelaySNMPAssignmentTLS {
+	if c.Mode() != "hub" || !c.RelaySNMPAssignmentEnabled() {
+		return RelaySNMPAssignmentTLS{}
+	}
+	return RelaySNMPAssignmentTLS{
+		Addr:     strings.TrimSpace(os.Getenv("RELAY_SNMP_ASSIGNMENT_TLS_LISTEN_ADDR")),
+		CertFile: strings.TrimSpace(os.Getenv("RELAY_SNMP_ASSIGNMENT_TLS_CERT_FILE")),
+		KeyFile:  strings.TrimSpace(os.Getenv("RELAY_SNMP_ASSIGNMENT_TLS_KEY_FILE")),
+	}
+}
+
+func (c Config) RelaySNMPAssignmentHubURL() string {
+	if target := strings.TrimSpace(os.Getenv("RELAY_SNMP_ASSIGNMENT_HUB_URL")); target != "" {
+		return target
+	}
+	return c.HubURL
+}
+
+func (c Config) RelaySNMPProbeHubURL() string {
+	return strings.TrimSpace(os.Getenv("RELAY_SNMP_PROBE_HUB_URL"))
 }
 
 func (c Config) RelaySNMPAssignmentEnabled() bool {

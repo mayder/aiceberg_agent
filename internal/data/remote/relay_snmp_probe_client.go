@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 
 var errRelayProbeBadRequest = errors.New("relay_probe_bad_request")
 var errRelayAssignmentConflict = errors.New("relay_assignment_http_conflict")
+var errRelayProbeTransportUnavailable = errors.New("relay_probe_transport_unavailable")
 
 // Relay diagnostics have no direct-cloud fallback.
 type RelaySNMPProbeClient struct {
@@ -40,13 +42,18 @@ func NewRelaySNMPProbeClientWithIdentity(cfg config.Config, provider func() stri
 
 func (c *RelaySNMPProbeClient) FetchProbe(ctx context.Context, commandID string) (entities.RelaySNMPJob, error) {
 	var out entities.RelaySNMPJob
+	target, err := c.endpoint(relayprobe.JobPath)
+	if err != nil {
+		return out, err
+	}
+	dedicated := c.cfg.RelaySNMPProbeHubURL() != ""
 	body := map[string]any{"command_id": commandID}
-	if httpx.VerifiedHTTPS(c.cfg.HubURL, c.cfg.TLSInsecureSkip) {
+	if httpx.VerifiedHTTPS(target, c.cfg.TLSInsecureSkip) {
 		body["credential_mode"] = entities.AgentlessCredentialReferenceV1
 	}
-	err := c.exchange(ctx, relayprobe.JobPath, body, &out)
+	err = c.exchange(ctx, relayprobe.JobPath, body, &out)
 	// Older APIs reject the extra key before claiming the job.
-	if errors.Is(err, errRelayProbeBadRequest) && body["credential_mode"] != nil {
+	if !dedicated && errors.Is(err, errRelayProbeBadRequest) && body["credential_mode"] != nil {
 		delete(body, "credential_mode")
 		out = entities.RelaySNMPJob{}
 		err = c.exchange(ctx, relayprobe.JobPath, body, &out)
@@ -54,7 +61,10 @@ func (c *RelaySNMPProbeClient) FetchProbe(ctx context.Context, commandID string)
 	if err == nil && out.Status == "ready" && ((c.cfg.AgentID > 0 && out.ExecutorID != c.cfg.AgentID) || (c.cfg.AgentClientID > 0 && (out.Job == nil || out.Job.ClienteID != c.cfg.AgentClientID))) {
 		err = errors.New("relay_probe_identity_mismatch")
 	}
-	if out.Job != nil && out.Job.CredentialDelivery != "" && out.Job.SNMP != nil {
+	if err == nil && dedicated && out.Status == "ready" && (out.Job == nil || out.Job.CredentialDelivery != entities.AgentlessCredentialReferenceV1) {
+		return entities.RelaySNMPJob{}, errSNMPCredentialUnavailable
+	}
+	if out.Job != nil && (dedicated || out.Job.CredentialDelivery != "") && out.Job.SNMP != nil {
 		metadata := out.Job.SNMP.WithoutCredential()
 		out.Job.SNMP = &metadata
 	}
@@ -62,13 +72,14 @@ func (c *RelaySNMPProbeClient) FetchProbe(ctx context.Context, commandID string)
 }
 
 func (c *RelaySNMPProbeClient) ResolveSNMPCredentials(ctx context.Context, job entities.AgentlessJob) (*entities.AgentlessSnmpProfile, error) {
-	if !httpx.VerifiedHTTPS(c.cfg.HubURL, c.cfg.TLSInsecureSkip) || job.CommandID == "" ||
+	target, err := c.endpoint(relayprobe.JobPath)
+	if err != nil || !httpx.VerifiedHTTPS(target, c.cfg.TLSInsecureSkip) || job.CommandID == "" ||
 		job.SNMP == nil || job.Endpoint == nil || job.ProbePolicy == nil {
 		return nil, errSNMPCredentialUnavailable
 	}
 	lookup := snmpCredentialLookup(job)
 	var raw json.RawMessage
-	if err := c.exchange(ctx, relayprobe.JobPath, lookup, &raw); err != nil {
+	if err = c.exchange(ctx, relayprobe.JobPath, lookup, &raw); err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
@@ -93,16 +104,12 @@ func (c *RelaySNMPProbeClient) ReportProbe(ctx context.Context, observation enti
 }
 
 func (c *RelaySNMPProbeClient) exchange(ctx context.Context, path string, body any, out any) error {
-	target := strings.TrimRight(c.cfg.HubURL, "/") + path
-	if relayprobe.IsAssignmentPath(path) && c.cfg.RelaySNMPHubReturnEnabled() && c.cfg.RelaySNMPAssignmentEnabled() {
-		target = c.cfg.APIEndpoint(path)
-	} else if c.cfg.Mode() != "relay" || strings.TrimSpace(c.cfg.HubURL) == "" {
-		return errors.New("relay_probe_hub_required")
+	assignment := relayprobe.IsAssignmentPath(path)
+	target, err := c.endpoint(path)
+	if err != nil {
+		return err
 	}
 	limit := relayprobe.BodyLimit(path)
-	if relayprobe.IsAssignmentPath(path) && !httpx.VerifiedHTTPS(target, c.cfg.TLSInsecureSkip) {
-		return errors.New("relay_assignment_verified_hub_required")
-	}
 	raw, err := json.Marshal(body)
 	if err != nil || int64(len(raw)) > limit {
 		return errors.New("relay_probe_payload_invalid")
@@ -122,11 +129,17 @@ func (c *RelaySNMPProbeClient) exchange(ctx context.Context, path string, body a
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	resp, err := client.Do(req)
 	if err != nil {
+		if assignment {
+			return errRelayProbeTransportUnavailable
+		}
 		return errors.New("relay_probe_transport_failed")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusBadRequest {
 		return errRelayProbeBadRequest
+	}
+	if assignment && (resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= http.StatusInternalServerError) {
+		return errRelayProbeTransportUnavailable
 	}
 	fenced := path == relayprobe.AssignmentResultPath && resp.StatusCode == http.StatusConflict
 	if resp.StatusCode != http.StatusOK && !fenced {
@@ -143,4 +156,48 @@ func (c *RelaySNMPProbeClient) exchange(ctx context.Context, path string, body a
 		return errRelayAssignmentConflict
 	}
 	return nil
+}
+
+func (c *RelaySNMPProbeClient) endpoint(path string) (string, error) {
+	if relayprobe.IsAssignmentPath(path) {
+		return c.assignmentEndpoint(path)
+	}
+	if c.cfg.Mode() != "relay" {
+		return "", errors.New("relay_probe_hub_required")
+	}
+	if base := c.cfg.RelaySNMPProbeHubURL(); base != "" {
+		return c.verifiedHubEndpoint(strings.TrimRight(base, "/") + path)
+	}
+	if strings.TrimSpace(c.cfg.HubURL) == "" {
+		return "", errors.New("relay_probe_hub_required")
+	}
+	return strings.TrimRight(c.cfg.HubURL, "/") + path, nil
+}
+
+func (c *RelaySNMPProbeClient) AssignmentTransportReady() bool {
+	_, err := c.assignmentEndpoint(relayprobe.AssignmentJobPath)
+	return err == nil
+}
+
+func (c *RelaySNMPProbeClient) assignmentEndpoint(path string) (string, error) {
+	var target string
+	if c.cfg.RelaySNMPHubReturnEnabled() && c.cfg.RelaySNMPAssignmentEnabled() {
+		target = c.cfg.APIEndpoint(path)
+	} else {
+		base := c.cfg.RelaySNMPAssignmentHubURL()
+		if c.cfg.Mode() != "relay" || strings.TrimSpace(base) == "" {
+			return "", errors.New("relay_probe_hub_required")
+		}
+		target = strings.TrimRight(base, "/") + path
+	}
+	return c.verifiedHubEndpoint(target)
+}
+
+func (c *RelaySNMPProbeClient) verifiedHubEndpoint(target string) (string, error) {
+	parsed, err := url.Parse(target)
+	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || c.cfg.TLSInsecureSkip ||
+		parsed.User != nil || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" {
+		return "", errors.New("relay_assignment_verified_hub_required")
+	}
+	return target, nil
 }

@@ -50,6 +50,148 @@ func (f *fixtureAssignmentClient) ReportAssignment(_ context.Context, observatio
 	return f.reportErr
 }
 
+type delayedAssignmentReservation struct {
+	RelayAssignmentReplayStore
+	afterReserve func()
+}
+
+func (s delayedAssignmentReservation) ReserveDelegatedSNMP(digest string, expiresMS, nowMS int64) (bool, error) {
+	reserved, err := s.RelayAssignmentReplayStore.ReserveDelegatedSNMP(digest, expiresMS, nowMS)
+	if reserved && err == nil {
+		s.afterReserve()
+	}
+	return reserved, err
+}
+
+func TestRelayAssignmentDoesNotStartAfterReservationOutlastsAuthority(t *testing.T) {
+	for _, reason := range []string{"lease expired", "context canceled"} {
+		t.Run(reason, func(t *testing.T) {
+			current := time.Now()
+			client, public := makeAssignmentFixture(current, []byte(`{
+				"check_id":72,"ativo_id":52,"cliente_id":3,"tipo":"snmp","command_id":"fixture-expired",
+				"credential_delivery":"reference-v1","probe_policy_v1":{},
+				"endpoint":{"id":14,"endereco":"127.0.0.1"},"snmp":{"profile_id":9,"binding_id":11}
+			}`))
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			disk, err := store.NewBoltStore(filepath.Join(t.TempDir(), "relay-assignment.db"), 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer disk.Close()
+			replay := delayedAssignmentReservation{disk, func() {
+				if reason == "context canceled" {
+					cancel()
+				} else {
+					current = time.UnixMilli(client.job.Grant.ExpiresAtMS)
+				}
+			}}
+			worker := NewRelaySNMPAssignmentWorker(client, repositories.NewAgentlessOutboxRepository(disk), replay,
+				monitoring.CollectorAssignmentScope{ClientID: 3, HubID: 84, OwnerID: 424}, public,
+				func(context.Context, entities.AgentlessJob) entities.AgentlessObservation {
+					t.Fatal("SNMP ran after authority was lost during reservation")
+					return entities.AgentlessObservation{}
+				})
+			worker.now = func() time.Time { return current }
+			err = worker.Tick(ctx)
+			if !errors.Is(err, errRelayAssignmentInterrupted) || client.claims != 1 || client.reports != 0 {
+				t.Fatalf("expected interruption without report: claims=%d reports=%d err=%v", client.claims, client.reports, err)
+			}
+		})
+	}
+}
+
+func TestRelayAssignmentCancellationUnblocksSNMP(t *testing.T) {
+	sensor, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sensor.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	raw := []byte(fmt.Sprintf(`{
+		"check_id":72,"ativo_id":52,"cliente_id":3,"tipo":"snmp","command_id":"fixture-cancel",
+		"credential_delivery":"reference-v1","interval_sec":60,"timeout_ms":4000,"time_budget_ms":4000,
+		"probe_policy_v1":{"contract":"monitoring.probe-policy.v1","budget_ms":4000,"freshness_sec":180,"credential_ref":"snmp_profile:9"},
+		"endpoint":{"id":14,"endereco":"127.0.0.1"},"config":{"groups":["system"],"fetch_mode":"get_only"},
+		"snmp":{"profile_id":9,"binding_id":11,"version":"v1","port":%d,"timeout_ms":4000,"retries":1}
+	}`, sensor.LocalAddr().(*net.UDPAddr).Port))
+	client, public := makeAssignmentFixture(time.Now(), raw)
+	disk, err := store.NewBoltStore(filepath.Join(t.TempDir(), "relay-assignment.db"), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer disk.Close()
+	worker := NewRelaySNMPAssignmentWorker(client, repositories.NewAgentlessOutboxRepository(disk), disk,
+		monitoring.CollectorAssignmentScope{ClientID: 3, HubID: 84, OwnerID: 424}, public,
+		func(ctx context.Context, job entities.AgentlessJob) entities.AgentlessObservation {
+			return agentless.RunJobWithCredentials(ctx, job, nil, func(_ context.Context, job entities.AgentlessJob) (*entities.AgentlessSnmpProfile, error) {
+				profile := *job.SNMP
+				profile.Community = "fixture-delegated-community"
+				return &profile, nil
+			})
+		})
+	canceledAt := make(chan time.Time, 1)
+	go cancelAfterSNMPRequest(sensor, cancel, canceledAt)
+	result := worker.Tick(ctx)
+	when := <-canceledAt
+	if when.IsZero() || !errors.Is(result, errRelayAssignmentInterrupted) || time.Since(when) > time.Second {
+		t.Fatalf("SNMP did not stop promptly after cancellation: request=%t err=%v elapsed=%v", !when.IsZero(), result, time.Since(when))
+	}
+	pending, err := disk.Peek(1)
+	if client.reports != 0 || len(pending) != 0 || err != nil {
+		t.Fatalf("interrupted SNMP left a result: reports=%d pending=%d err=%v", client.reports, len(pending), err)
+	}
+	if err := sensor.SetReadDeadline(time.Now().Add(25 * time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := sensor.ReadFrom(make([]byte, 2048)); err == nil {
+		t.Fatal("interrupted SNMP sent another UDP request")
+	}
+}
+
+func cancelAfterSNMPRequest(sensor net.PacketConn, cancel context.CancelFunc, when chan<- time.Time) {
+	defer cancel()
+	_ = sensor.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, _, err := sensor.ReadFrom(make([]byte, 2048)); err != nil {
+		when <- time.Time{}
+		return
+	}
+	when <- time.Now()
+}
+
+func TestRelayAssignmentCredentialOutageDoesNotRecordAnUnmeasuredResult(t *testing.T) {
+	raw := []byte(`{
+		"check_id":72,"ativo_id":52,"cliente_id":3,"tipo":"snmp","command_id":"fixture-deferred",
+		"credential_delivery":"reference-v1","interval_sec":60,"timeout_ms":1500,
+		"probe_policy_v1":{"contract":"monitoring.probe-policy.v1","budget_ms":1500,"freshness_sec":180,"credential_ref":"snmp_profile:9"},
+		"endpoint":{"id":14,"endereco":"127.0.0.1"},
+		"config":{"groups":["system"],"fetch_mode":"get_only"},
+		"snmp":{"profile_id":9,"binding_id":11,"version":"v1","port":161,"timeout_ms":1500}
+	}`)
+	client, public := makeAssignmentFixture(time.Now(), raw)
+	disk, err := store.NewBoltStore(filepath.Join(t.TempDir(), "relay-assignment.db"), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = disk.Close() })
+	lookups := 0
+	worker := NewRelaySNMPAssignmentWorker(client, repositories.NewAgentlessOutboxRepository(disk), disk,
+		monitoring.CollectorAssignmentScope{ClientID: 3, HubID: 84, OwnerID: 424}, public,
+		func(ctx context.Context, job entities.AgentlessJob) entities.AgentlessObservation {
+			return agentless.RunJobWithCredentials(ctx, job, nil, func(context.Context, entities.AgentlessJob) (*entities.AgentlessSnmpProfile, error) {
+				lookups++
+				return nil, entities.ErrRelayAssignmentCredentialDeferred
+			})
+		})
+	if err := worker.Tick(t.Context()); !errors.Is(err, entities.ErrRelayAssignmentCredentialDeferred) {
+		t.Fatalf("got %v, want temporary credential deferral", err)
+	}
+	if outstanding, _ := disk.Len(); outstanding != 0 || client.reports != 0 || lookups != 1 {
+		t.Fatalf("unmeasured cycle created a result: pending=%d reports=%d credential lookups=%d", outstanding, client.reports, lookups)
+	}
+}
+
 func TestRelayAssignmentVerifiesJobAndRetriesDeliveryWithoutRepeatingSNMP(t *testing.T) {
 	current := time.Now()
 	sensor, err := net.ListenPacket("udp4", "127.0.0.1:0")
@@ -146,6 +288,55 @@ func TestRelayAssignmentVerifiesJobAndRetriesDeliveryWithoutRepeatingSNMP(t *tes
 	}
 }
 
+func TestRelayAssignmentFencedReceiptAllowsNewEpoch(t *testing.T) {
+	now := time.Now()
+	job := []byte(`{"check_id":72,"ativo_id":52,"cliente_id":3,"tipo":"snmp","command_id":"fixture-failover",
+		"credential_delivery":"reference-v1","probe_policy_v1":{},
+		"endpoint":{"id":14,"endereco":"127.0.0.1"},"snmp":{"profile_id":9,"binding_id":11}}`)
+	client, public := makeAssignmentFixture(now, job)
+	path := filepath.Join(t.TempDir(), "relay-assignment.db")
+	disk, err := store.NewBoltStore(path, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = disk.Close() }()
+	runs := 0
+	newWorker := func() *RelaySNMPAssignmentWorker {
+		return NewRelaySNMPAssignmentWorker(client, repositories.NewAgentlessOutboxRepository(disk), disk,
+			monitoring.CollectorAssignmentScope{ClientID: 3, HubID: 84, OwnerID: 424}, public,
+			func(context.Context, entities.AgentlessJob) entities.AgentlessObservation {
+				runs++
+				return entities.AgentlessObservation{Status: "ok"}
+			})
+	}
+	ctx := context.Background()
+	client.reportErr = errors.New("fixture delivery unavailable")
+	if err := newWorker().Tick(ctx); !errors.Is(err, client.reportErr) || runs != 1 || client.reports != 1 {
+		t.Fatalf("original attempt: runs=%d reports=%d err=%v", runs, client.reports, err)
+	}
+	oldID := client.result.ID
+	if err := disk.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := store.NewBoltStore(path, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	disk = reopened
+	worker := newWorker()
+	next, _ := makeAssignmentFixtureForEpoch(now, job, client.offer.Epoch+1)
+	client.offer, client.job = next.offer, next.job
+	client.reportErr = entities.ErrRelayAssignmentFenced
+	if err := worker.Tick(ctx); err != nil || runs != 1 || client.claims != 1 || client.reports != 2 || client.result.ID != oldID {
+		t.Fatalf("fenced retry: runs=%d claims=%d reports=%d err=%v", runs, client.claims, client.reports, err)
+	}
+	client.reportErr = nil
+	if err := worker.Tick(ctx); err != nil || runs != 2 || client.reports != 3 || client.result.ID == oldID ||
+		client.result.Assignment == nil || client.result.Assignment.Epoch != next.offer.Epoch {
+		t.Fatalf("new epoch: runs=%d reports=%d err=%v", runs, client.reports, err)
+	}
+}
+
 func serveDelegatedSNMPFixture(conn net.PacketConn) error {
 	if err := conn.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
 		return err
@@ -175,13 +366,17 @@ func serveDelegatedSNMPFixture(conn net.PacketConn) error {
 }
 
 func makeAssignmentFixture(now time.Time, raw []byte) (*fixtureAssignmentClient, ed25519.PublicKey) {
+	return makeAssignmentFixtureForEpoch(now, raw, 2)
+}
+
+func makeAssignmentFixtureForEpoch(now time.Time, raw []byte, epoch uint64) (*fixtureAssignmentClient, ed25519.PublicKey) {
 	key := ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize))
-	grant := monitoring.CollectorAssignmentGrant{Version: 1, ClientID: 3, CheckID: 72, HubID: 84, OwnerID: 424, Epoch: 2,
+	grant := monitoring.CollectorAssignmentGrant{Version: 1, ClientID: 3, CheckID: 72, HubID: 84, OwnerID: 424, Epoch: epoch,
 		ExpiresAtMS: now.Add(30 * time.Second).UnixMilli(), JobSHA256: fmt.Sprintf("%x", sha256.Sum256(raw))}
-	msg := fmt.Sprintf("aiceberg.monitoring.collector-assignment.v1\n3\n72\n84\n424\n2\n%d\n%s\n", grant.ExpiresAtMS, grant.JobSHA256)
+	msg := fmt.Sprintf("aiceberg.monitoring.collector-assignment.v1\n3\n72\n84\n424\n%d\n%d\n%s\n", epoch, grant.ExpiresAtMS, grant.JobSHA256)
 	grant.Signature = hex.EncodeToString(ed25519.Sign(key, []byte(msg)))
 	return &fixtureAssignmentClient{
-		offer: entities.RelaySNMPOffer{Status: "offered", CheckID: 72, Epoch: 2},
+		offer: entities.RelaySNMPOffer{Status: "offered", CheckID: 72, Epoch: epoch},
 		job:   entities.RelaySNMPAssignment{Status: "ready", Grant: grant, Job: raw},
 	}, key.Public().(ed25519.PublicKey)
 }

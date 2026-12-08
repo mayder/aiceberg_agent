@@ -106,10 +106,19 @@ func TestHubAssignmentProxyKeepsResultAndReceiptAcrossTLS(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	proxy := relaySNMPProxy(config.Config{AgentMode: "hub", APIBaseURL: upstream.URL, Agent: config.AgentCfg{Token: "fixture-hub-key"}},
-		relayprobe.AssignmentResultPath, upstream.Client())
-	gateway := httptest.NewTLSServer(proxy)
+	cfg := config.Config{AgentMode: "hub", APIBaseURL: upstream.URL, Agent: config.AgentCfg{Token: "fixture-hub-key"}}
+	server := newRelaySNMPAssignmentTLSServer("", cfg, upstream.Client())
+	gateway := httptest.NewUnstartedServer(server.Handler)
+	gateway.Config = server
+	gateway.TLS = server.TLSConfig
+	gateway.StartTLS()
 	defer gateway.Close()
+	untrusted := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{}}
+	defer untrusted.CloseIdleConnections()
+	if resp, err := untrusted.Post(gateway.URL+relayprobe.AssignmentResultPath, "application/json", strings.NewReader(body)); err == nil {
+		_ = resp.Body.Close()
+		t.Fatal("untrusted certificate accepted")
+	}
 	for _, test := range []struct {
 		query, body string
 		status      int
@@ -141,11 +150,62 @@ func TestHubAssignmentProxyKeepsResultAndReceiptAcrossTLS(t *testing.T) {
 		t.Fatalf("unexpected upstream traffic: %d requests", results.Load())
 	}
 
+	for _, path := range []string{relayprobe.JobPath, relayprobe.ResultPath, "/v1/ingest"} {
+		res, err := gateway.Client().Post(gateway.URL+path, "application/json", strings.NewReader("{}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		want := http.StatusUnauthorized
+		if path == "/v1/ingest" {
+			want = http.StatusNotFound
+		}
+		if res.StatusCode != want {
+			t.Fatalf("unexpected endpoint on assignment listener: %s (%d)", path, res.StatusCode)
+		}
+	}
 	request := httptest.NewRequest(http.MethodPost, relayprobe.AssignmentResultPath, strings.NewReader(body))
 	recorder := httptest.NewRecorder()
-	proxy.ServeHTTP(recorder, request)
+	server.Handler.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusForbidden || results.Load() != 3 {
 		t.Fatal("cleartext request reached the upstream")
+	}
+}
+
+func TestDedicatedRelayDiagnosticRequiresTLSAndAReference(t *testing.T) {
+	const reference = `{"command_id":"fixture-command","credential_mode":"reference-v1"}`
+	var forwarded atomic.Int32
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, err := io.ReadAll(r.Body)
+		proof := relayprobe.Proof("fixture-hub-key", "Token fixture-relay-key", r.URL.Path, raw, r.Header.Get("X-Aiceberg-Hub-Time"))
+		if err != nil || r.TLS == nil || string(raw) != reference || r.Header.Get("X-Aiceberg-Hub-Proof") != proof {
+			t.Error("diagnostic reference was not forwarded securely")
+		}
+		forwarded.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer upstream.Close()
+	cfg := config.Config{APIBaseURL: upstream.URL, AgentMode: "hub", Agent: config.AgentCfg{Token: "fixture-hub-key"}}
+	server := newRelaySNMPAssignmentTLSServer("", cfg, upstream.Client())
+	for _, tc := range []struct {
+		base, body string
+		code       int
+	}{
+		{"http://example.test", reference, http.StatusForbidden},
+		{"https://example.test", `{"command_id":"fixture-command"}`, http.StatusForbidden},
+		{"https://example.test", reference, http.StatusNoContent},
+	} {
+		req := httptest.NewRequest(http.MethodPost, tc.base+relayprobe.JobPath, strings.NewReader(tc.body))
+		req.Header.Set("Authorization", "Token fixture-relay-key")
+		req.Header.Set("X-Agent-Identity", "fixture-identity")
+		rec := httptest.NewRecorder()
+		server.Handler.ServeHTTP(rec, req)
+		if rec.Code != tc.code {
+			t.Fatalf("diagnostic returned %d, want %d", rec.Code, tc.code)
+		}
+	}
+	if forwarded.Load() != 1 {
+		t.Fatalf("forwarded %d requests, want 1", forwarded.Load())
 	}
 }
 

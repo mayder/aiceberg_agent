@@ -1,15 +1,68 @@
 package agentless
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"time"
 
+	"github.com/you/aiceberg_agent/internal/domain/entities"
 	bolt "go.etcd.io/bbolt"
 )
 
 const maxAssignmentReservations = 4096
 const maxFencedAssignmentBytes = 8 * 1024 * 1024
+
+var fencedAssignmentBucket = []byte("relay_assignment_fenced_v1")
+
+type RelayAssignmentUsage struct {
+	PendingItems  int
+	PendingBytes  int64
+	PendingLimit  int64
+	FencedItems   int
+	FencedBytes   int64
+	FencedLimit   int64
+	OldestCreated time.Time
+}
+
+// RelayAssignmentUsage reports the dedicated store without changing queued records.
+func (b *BoltStore) RelayAssignmentUsage() (RelayAssignmentUsage, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return RelayAssignmentUsage{}, bolt.ErrDatabaseNotOpen
+	}
+	usage := RelayAssignmentUsage{
+		PendingItems: b.items, PendingBytes: b.usedBytes, PendingLimit: b.maxBytes, FencedLimit: maxFencedAssignmentBytes,
+	}
+	err := b.db.View(func(tx *bolt.Tx) error {
+		pending := tx.Bucket(b.bucket)
+		if err := pending.ForEach(func(_, raw []byte) error {
+			var record storedObservationMeta
+			if err := json.Unmarshal(raw, &record); err != nil {
+				return err
+			}
+			created, _ := time.Parse(time.RFC3339Nano, record.Obs.CreatedAt)
+			if !created.IsZero() && (usage.OldestCreated.IsZero() || created.Before(usage.OldestCreated)) {
+				usage.OldestCreated = created
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+		if fenced := tx.Bucket(fencedAssignmentBucket); fenced != nil {
+			return fenced.ForEach(func(_, raw []byte) error {
+				usage.FencedItems++
+				usage.FencedBytes += int64(len(raw))
+				return nil
+			})
+		}
+		return nil
+	})
+	return usage, err
+}
 
 // RetainFencedDelegatedSNMP atomically moves the exact outbox bytes into the
 // fenced bucket. It never recognizes a stale receipt as an accepted observation.
@@ -24,18 +77,11 @@ func (b *BoltStore) RetainFencedDelegatedSNMP(id string) error {
 		if raw == nil {
 			return nil
 		}
-		history, err := tx.CreateBucketIfNotExists([]byte("relay_assignment_fenced_v1"))
+		history, err := tx.CreateBucketIfNotExists(fencedAssignmentBucket)
 		if err != nil {
 			return err
 		}
-		total := len(raw)
-		if err := history.ForEach(func(_, value []byte) error { total += len(value); return nil }); err != nil {
-			return err
-		}
-		if total > maxFencedAssignmentBytes {
-			return errors.New("fenced relay assignment storage full")
-		}
-		if err := history.Put(key, raw); err != nil {
+		if err := retainFencedAssignment(history, key, raw); err != nil {
 			return err
 		}
 		moved = len(raw)
@@ -46,6 +92,23 @@ func (b *BoltStore) RetainFencedDelegatedSNMP(id string) error {
 		b.usedBytes -= int64(moved)
 	}
 	return err
+}
+
+func retainFencedAssignment(history *bolt.Bucket, key, raw []byte) error {
+	if original := history.Get(key); original != nil {
+		if !bytes.Equal(original, raw) {
+			return entities.ErrRelayAssignmentRetentionConflict
+		}
+		return nil
+	}
+	total := len(raw)
+	if err := history.ForEach(func(_, value []byte) error { total += len(value); return nil }); err != nil {
+		return err
+	}
+	if total > maxFencedAssignmentBytes {
+		return entities.ErrRelayAssignmentRetentionFull
+	}
+	return history.Put(key, raw)
 }
 
 // ReserveDelegatedSNMP commits a replay reservation before the UDP request.

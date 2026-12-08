@@ -12,6 +12,7 @@ import (
 	store "github.com/you/aiceberg_agent/internal/data/local/agentless"
 	"github.com/you/aiceberg_agent/internal/data/repositories"
 	"github.com/you/aiceberg_agent/internal/domain/entities"
+	"github.com/you/aiceberg_agent/internal/domain/monitoring"
 )
 
 type fakeRelayProbeClient struct {
@@ -35,6 +36,19 @@ func relayProbeFixture(now time.Time) (entities.SelfHealCommand, entities.RelayS
 		Endpoint: &entities.AgentlessEndpoint{Endereco: "192.0.2.20"}, SNMP: &entities.AgentlessSnmpProfile{Version: "v1", Community: "fixture-snmp-secret", TimeoutMs: 1500},
 		Config: entities.AgentlessConfig{"snmp_basic_probe": true, "snmp_basic_oid": "1.3.6.1.2.1.1.3.0"}}
 	return command, entities.RelaySNMPJob{Status: "ready", ExecutionID: 12, ExecutorID: 424, OwnerHubID: 84, ExpiresAt: now.Add(15 * time.Second).Unix(), Job: job}
+}
+
+func TestRelayProbeAcceptsVendorTemperatureOnlyOnSNMPv1(t *testing.T) {
+	now := time.Now()
+	command, assignment := relayProbeFixture(now)
+	assignment.Job.Config["snmp_basic_oid"] = monitoring.SNMPTemperatureProbeOID
+	if !validRelaySNMPAssignment(assignment, command, now) {
+		t.Fatal("approved OID was rejected")
+	}
+	assignment.Job.SNMP.Version = "v2c"
+	if validRelaySNMPAssignment(assignment, command, now) {
+		t.Fatal("vendor temperature OID accepted over v2c")
+	}
 }
 
 func TestRelayProbeDurableDeliverySurvivesRestartWithoutRepeatingGET(t *testing.T) {

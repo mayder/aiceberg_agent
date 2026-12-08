@@ -379,7 +379,7 @@ func Run(ctx context.Context, cfg config.Config, log logger.Logger) error {
 
 	relaySNMPProbe, stopRelaySNMPProbe := startRelaySNMPProbe(ctx, cfg, log)
 	defer stopRelaySNMPProbe()
-	stopRelaySNMPAssignment := startRelaySNMPAssignment(ctx, cfg, log)
+	inspectRelaySNMPAssignment, stopRelaySNMPAssignment := startRelaySNMPAssignment(ctx, cfg, log)
 	defer stopRelaySNMPAssignment()
 	modeApplier := modechange.NewApplier(cfg, log)
 	selfHealExec := usecase.NewSelfHealExecutor(log, controlClient, usecase.SelfHealDeps{
@@ -420,7 +420,11 @@ func Run(ctx context.Context, cfg config.Config, log logger.Logger) error {
 		RuntimeSnapshot: func() map[string]any {
 			p := prefStore.Get()
 			settings := agentlessSettings()
-			return withOutboxRuntimeEvidence(buildSelfHealRuntimeSnapshot(cfg, mode, p, settings, agentlessUC != nil, selfUpdateUC), outboxRepo, flushUC, agentlessUC)
+			snapshot := withOutboxRuntimeEvidence(buildSelfHealRuntimeSnapshot(cfg, mode, p, settings, agentlessUC != nil, selfUpdateUC), outboxRepo, flushUC, agentlessUC)
+			if inspectRelaySNMPAssignment != nil {
+				snapshot["relay_assignment_outbox_runtime"] = inspectRelaySNMPAssignment()
+			}
+			return snapshot
 		},
 	})
 	commandDedupe := usecase.NewCommandIdempotency(6*time.Hour, 2048)
@@ -485,6 +489,7 @@ func Run(ctx context.Context, cfg config.Config, log logger.Logger) error {
 			addr = ":9090"
 		}
 		go hub.ServeHub(ctx, addr, cfg, outboxRepo, log, pendingCfg)
+		go hub.ServeRelaySNMPAssignmentTLS(ctx, cfg, log)
 	}
 
 	tMetrics := time.NewTicker(cfg.MetricsInterval)

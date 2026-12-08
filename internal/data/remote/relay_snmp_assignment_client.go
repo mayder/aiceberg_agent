@@ -35,6 +35,9 @@ func (c *RelaySNMPProbeClient) ResolveAssignmentCredentials(ctx context.Context,
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
+		if errors.Is(err, errRelayProbeTransportUnavailable) {
+			return nil, entities.ErrRelayAssignmentCredentialDeferred
+		}
 		return nil, errSNMPCredentialUnavailable
 	}
 	return decodeSNMPCredential(bytes.NewReader(raw), *job.SNMP, lookup.CredentialRef, lookup.CommandID)

@@ -7,7 +7,49 @@ import (
 	"time"
 
 	gosnmp "github.com/gosnmp/gosnmp"
+	"github.com/you/aiceberg_agent/internal/domain/monitoring"
 )
+
+func TestBasicProbeVendorTemperatureWire(t *testing.T) {
+	for _, tc := range []struct {
+		value, outcome string
+	}{
+		{"23.1", "value"},
+		{"malformed-value", "unsupported_value"},
+	} {
+		t.Run(tc.outcome, func(t *testing.T) {
+			conn, err := net.ListenPacket("udp4", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			done := make(chan error, 1)
+			go func() {
+				done <- serveBasicFixture(conn, "", false, func(packet *gosnmp.SnmpPacket) {
+					packet.Variables[0].Type = gosnmp.OctetString
+					packet.Variables[0].Value = []byte(tc.value)
+				})
+			}()
+			job := newSNMPJob()
+			job.Endpoint.Endereco = "127.0.0.1"
+			job.SNMP.Version, job.SNMP.Port, job.SNMP.Community = "v1", conn.LocalAddr().(*net.UDPAddr).Port, "fixture-basic-private"
+			job.Config["snmp_basic_probe"], job.Config["snmp_basic_oid"] = true, monitoring.SNMPTemperatureProbeOID
+			result := runSNMP(t.Context(), job)
+			if err = <-done; err != nil {
+				t.Fatal(err)
+			}
+			report := result.Payload["basic_probe"].(map[string]any)
+			if report["outcome"] != tc.outcome || report["oid"] != monitoring.SNMPTemperatureProbeOID ||
+				report["sent_datagrams"] != float64(1) || report["received_datagrams"] != float64(1) {
+				t.Fatalf("unexpected probe result: %+v", report)
+			}
+			if tc.outcome == "value" && (result.Status != "ok" ||
+				result.Payload["sys"].(map[string]any)[monitoring.SNMPTemperatureProbeOID] != tc.value) {
+				t.Fatal("valid vendor temperature was not preserved")
+			}
+		})
+	}
+}
 
 // Actual local UDP traffic with synthetic replies, never physical acceptance.
 func TestBasicProbeRealUDPWireEvidence(t *testing.T) {

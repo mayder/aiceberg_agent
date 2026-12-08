@@ -10,6 +10,7 @@ import (
 
 	gosnmp "github.com/gosnmp/gosnmp"
 	"github.com/you/aiceberg_agent/internal/domain/entities"
+	"github.com/you/aiceberg_agent/internal/domain/monitoring"
 )
 
 const basicProbeKind = "system_get"
@@ -38,7 +39,7 @@ func runSNMPBasicProbe(ctx context.Context, job entities.AgentlessJob, host, ver
 	report := &snmpBasicProbeReport{Kind: basicProbeKind, Phase: "validate", Outcome: "blocked"}
 	payload.BasicProbe = report
 	oid, _ := job.Config["snmp_basic_oid"].(string)
-	if !basicProbeOID(oid) || (version != "v1" && version != "v2c") {
+	if !monitoring.AllowsSNMPBasicProbe(oid, version) {
 		return finishBasicProbe(payload, started, "blocked", "snmp_fail")
 	}
 	report.OID = oid
@@ -118,10 +119,6 @@ func basicProbeFailure(payload *snmpPayload, started time.Time, ctx context.Cont
 	return finishBasicProbe(payload, started, "transport_error", "snmp_fail")
 }
 
-func basicProbeOID(oid string) bool {
-	return oid == "1.3.6.1.2.1.1.1.0" || oid == "1.3.6.1.2.1.1.2.0" || oid == "1.3.6.1.2.1.1.3.0"
-}
-
 func basicProbeValue(oid string, variable gosnmp.SnmpPDU) (any, bool) {
 	if oid == "1.3.6.1.2.1.1.3.0" {
 		return basicUptimeValue(variable)
@@ -129,7 +126,7 @@ func basicProbeValue(oid string, variable gosnmp.SnmpPDU) (any, bool) {
 	if oid == "1.3.6.1.2.1.1.2.0" && variable.Type != gosnmp.ObjectIdentifier {
 		return nil, false
 	}
-	if oid == "1.3.6.1.2.1.1.1.0" && variable.Type != gosnmp.OctetString {
+	if (oid == "1.3.6.1.2.1.1.1.0" || oid == monitoring.SNMPTemperatureProbeOID) && variable.Type != gosnmp.OctetString {
 		return nil, false
 	}
 	var value string
@@ -145,6 +142,9 @@ func basicProbeValue(oid string, variable gosnmp.SnmpPDU) (any, bool) {
 		return nil, false
 	}
 	if oid == "1.3.6.1.2.1.1.2.0" && !basicObjectID(value) {
+		return nil, false
+	}
+	if oid == monitoring.SNMPTemperatureProbeOID && !monitoring.ValidSNMPTemperatureText(value) {
 		return nil, false
 	}
 	return value, true

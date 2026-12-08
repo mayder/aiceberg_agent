@@ -1516,6 +1516,45 @@ envio ocorre no mesmo ciclo e lê o resultado já gravado. Uma falha de
 entrega não repete a consulta nem divulga a comunidade na observação.
 O transporte do HUB é representado por um cliente de teste nesse cenário.
 
+`TestRelayAssignmentCredentialDistinguishesUnavailableControlFromDenial`
+separa falha transitória do controle de uma recusa explícita de acesso.
+`TestRelayAssignmentCredentialOutageDoesNotRecordAnUnmeasuredResult`
+confirma que a falha transitória encerra o ciclo sem produzir observação
+nem recibo operacional.
+
+`TestRelayAssignmentFencedReceiptAllowsNewEpoch` simula falha de entrega,
+reabre o Bolt e devolve à coleta antiga a rejeição por perda de autoridade.
+O relay reenvia o resultado persistido sem executar novamente o coletor e
+processa a nova atribuição no ciclo seguinte, com outra chave de deduplicação.
+O cliente de teste simula a resposta do HUB e a troca de época.
+`TestFencedDelegationPreservesOriginalWhenSameIDIsRequeued` confirma que
+uma cópia idêntica não aumenta a retenção. Bytes divergentes ficam na
+fila e o recibo retido permanece intacto. O teste também confere as
+contagens após o conflito. `TestDelegatedReservationRemovesAdjacentExpiredEntries`
+confere a limpeza de reservas vencidas consecutivas e bloqueia o replay
+das reservas ainda válidas.
+
+`TestRelayAssignmentDoesNotStartAfterReservationOutlastsAuthority`
+confirma que uma reserva gravada no Bolt não autoriza iniciar o coletor
+se o lease expirou ou o contexto do serviço foi cancelado enquanto a
+reserva era processada. Ambos os cenários devem interromper o ciclo sem
+executar a consulta nem enviar recibo.
+
+`TestRelayAssignmentCancellationUnblocksSNMP` cancela a execução depois que
+um destino UDP local recebe o primeiro pedido SNMPv1 e fica sem responder.
+O relay deve interromper a consulta antes do timeout, sem nova tentativa,
+recibo ou observação na outbox.
+
+`TestRelayAssignmentPollingBacksOffAndRecoversCadence` usa tempo virtual
+para conferir o intervalo progressivo de reenvio, o limite de 50 segundos
+e o retorno à cadência de 15 segundos após recuperação. Os testes do
+worker verificam que a reentrega usa a mesma observação no Bolt.
+
+`TestRelayAssignmentOutboxEvidenceSeparatesPendingAndFenced` confere a
+evidência de `inspect_runtime_config` com pendências e um resultado retido.
+A idade considera só a pendência mais antiga. A resposta traz contagens,
+limites e bytes, sem copiar identificadores ou resultados do Bolt.
+
 `TestSNMPSwitchportWirePreservesPrintableBitmapsAndCollectionCompleteness`
 passa pelo coletor oficial e verifica que bytes aparentemente textuais
 mantêm o bitmap original. Uma tabela truncada fica marcada como

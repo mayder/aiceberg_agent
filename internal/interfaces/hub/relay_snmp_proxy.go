@@ -16,18 +16,25 @@ import (
 func registerRelaySNMPProxy(mux *http.ServeMux, cfg config.Config) {
 	client := httpx.NewClient(cfg, 8*time.Second)
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	for _, path := range []string{relayprobe.JobPath, relayprobe.ResultPath} {
-		mux.HandleFunc(path, relaySNMPProxy(cfg, path, client))
-	}
+	registerRelaySNMPDiagnosticRoutes(mux, cfg, client, false)
 	if cfg.RelaySNMPAssignmentEnabled() {
-		for _, path := range []string{relayprobe.AssignmentJobPath, relayprobe.AssignmentResultPath} {
-			mux.HandleFunc(path, relaySNMPProxy(cfg, path, client))
-		}
+		registerRelaySNMPAssignmentRoutes(mux, cfg, client)
 	}
 }
 
-func relaySNMPProxy(cfg config.Config, path string, client *http.Client) http.HandlerFunc {
-	assignment := relayprobe.IsAssignmentPath(path)
+func registerRelaySNMPDiagnosticRoutes(mux *http.ServeMux, cfg config.Config, client *http.Client, dedicated bool) {
+	for _, path := range []string{relayprobe.JobPath, relayprobe.ResultPath} {
+		mux.HandleFunc(path, relaySNMPProxy(cfg, path, client, dedicated))
+	}
+}
+
+func registerRelaySNMPAssignmentRoutes(mux *http.ServeMux, cfg config.Config, client *http.Client) {
+	for _, path := range []string{relayprobe.AssignmentJobPath, relayprobe.AssignmentResultPath} {
+		mux.HandleFunc(path, relaySNMPProxy(cfg, path, client, true))
+	}
+}
+
+func relaySNMPProxy(cfg config.Config, path string, client *http.Client, requireTLS bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -37,11 +44,11 @@ func relaySNMPProxy(cfg config.Config, path string, client *http.Client) http.Ha
 			http.Error(w, "hub proof unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		if assignment && r.TLS == nil {
+		if requireTLS && r.TLS == nil {
 			http.Error(w, "verified relay transport required", http.StatusForbidden)
 			return
 		}
-		if assignment && (r.URL.RawQuery != "" || r.URL.ForceQuery) {
+		if requireTLS && (r.URL.RawQuery != "" || r.URL.ForceQuery) {
 			http.Error(w, "assignment query parameters forbidden", http.StatusForbidden)
 			return
 		}
@@ -56,7 +63,12 @@ func relaySNMPProxy(cfg config.Config, path string, client *http.Client) http.Ha
 			return
 		}
 		upstream := cfg.APIEndpoint(path)
-		if (assignment || (path == relayprobe.JobPath && relayUsesCredentialReference(body))) && !httpx.VerifiedHTTPS(upstream, cfg.TLSInsecureSkip) {
+		ref := path == relayprobe.JobPath && relayUsesCredentialReference(body)
+		if requireTLS && path == relayprobe.JobPath && !ref {
+			http.Error(w, "credential reference required", http.StatusForbidden)
+			return
+		}
+		if (requireTLS || ref) && !httpx.VerifiedHTTPS(upstream, cfg.TLSInsecureSkip) {
 			http.Error(w, "verified upstream required", http.StatusServiceUnavailable)
 			return
 		}

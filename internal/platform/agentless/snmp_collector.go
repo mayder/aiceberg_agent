@@ -33,8 +33,9 @@ type snmpClientFactory func(ctx context.Context, job entities.AgentlessJob, host
 var defaultSNMPClient snmpClientFactory = defaultSNMPClientFactory
 
 type goSNMPClient struct {
-	client    *gosnmp.GoSNMP
-	basicWire *snmpBasicWire
+	client         *gosnmp.GoSNMP
+	basicWire      *snmpBasicWire
+	stopCancelHook func() bool
 }
 
 func defaultSNMPClientFactory(ctx context.Context, job entities.AgentlessJob, host string) (snmpClient, error) {
@@ -92,10 +93,21 @@ func defaultSNMPClientFactory(ctx context.Context, job entities.AgentlessJob, ho
 }
 
 func (c *goSNMPClient) Connect() error {
-	return c.client.Connect()
+	if err := c.client.Connect(); err != nil {
+		return err
+	}
+	// The socket deadline cannot interrupt a read when the context is canceled earlier.
+	conn := c.client.Conn
+	c.stopCancelHook = context.AfterFunc(c.client.Context, func() {
+		_ = conn.Close()
+	})
+	return nil
 }
 
 func (c *goSNMPClient) Close() error {
+	if c.stopCancelHook != nil {
+		c.stopCancelHook()
+	}
 	if c.client == nil || c.client.Conn == nil {
 		return nil
 	}

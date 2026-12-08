@@ -174,7 +174,10 @@ Falha de extensão não derruba o agente nem bloqueia coletores essenciais; mani
 Status: implementação parcial com concessão assinada e retorno ao HUB
 após diagnóstico de recuperação. Aceite físico e HA seguem pendentes.
 O HUB habilitado usa a API por HTTPS verificado e mantém a outbox de
-atribuições separada. Prioridade: P0. Coordenação: Web PKG-120 e Runtime PKG-24.
+atribuições separada. O listener HTTPS nativo dedicado à atribuição foi
+qualificado em laboratório. A instalação e os recibos de delegação do
+piloto ainda precisam de validação em campo.
+Prioridade: P0. Coordenação: Web PKG-120 e Runtime PKG-24.
 
 ### Objetivo
 
@@ -196,7 +199,19 @@ O worker opt-in do relay já usa o verificador antes do SNMP e grava a reserva
 no Bolt antes de emitir a consulta. O retorno contém o grant e uma chave de
 deduplicação. O worker grava o resultado no Bolt e tenta a entrega no mesmo
 ciclo. Só remove a observação após confirmação do mesmo retorno. Se falhar,
-a fila pendente tem prioridade antes de buscar outra coleta.
+a fila pendente tem prioridade antes de buscar outra coleta. A retenção
+deduplica cópias idênticas e preserva os dois registros em caso de conflito.
+O worker distribui o primeiro contato e aumenta o intervalo de reenvio
+em falhas sucessivas, até 50 segundos, para reduzir a pressão sobre o HUB.
+Após uma troca bem-sucedida, retoma o intervalo normal de 15 segundos.
+`inspect_runtime_config` informa quantidade, bytes e idade da pendência
+mais antiga da outbox delegada, além da ocupação e do limite de retenção
+de resultados recusados. Nenhum resultado da coleta entra no diagnóstico.
+Após gravar a reserva, o agente revalida prazo e cancelamento antes de
+consultar o sensor. Os testes locais cobrem perda de autoridade durante
+a reserva, sem execução do coletor ou envio de recibo. Uma consulta SNMP
+já iniciada libera o socket ao cancelar o contexto e não gera observação
+nem recibo após a perda de autoridade.
 Solicitação e entrega passam pelo HUB com TLS verificado. O Runtime recebe o
 fluxo em laboratório. Um resultado rejeitado por autoridade é preservado no
 Bolt fora da fila de reenvio. A integração operacional e a campanha física

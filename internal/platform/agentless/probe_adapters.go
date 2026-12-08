@@ -98,6 +98,9 @@ func probeProtocol(kind string) string {
 
 func unavailableProbeCredential(ctx context.Context, job entities.AgentlessJob, protocol string, started time.Time, err error) entities.AgentlessObservation {
 	res := Result{Status: "fail", Code: "snmp_credential_unavailable"}
+	if errors.Is(err, entities.ErrRelayAssignmentCredentialDeferred) {
+		res.Code = entities.RelayAssignmentCredentialDeferred
+	}
 	obs := newObservationFromResult(job, res, started)
 	if protocol == "snmp" {
 		applyObservationSegmentState(&obs, 1, false, true, "final")

@@ -3,6 +3,7 @@ package remote
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,7 @@ import (
 )
 
 func TestRelayAssignmentTransportUsesVerifiedHubAndExactResultAcknowledgment(t *testing.T) {
+	t.Setenv("RELAY_SNMP_ASSIGNMENT_HUB_URL", "")
 	var exact atomic.Bool
 	var calls atomic.Int32
 	hub := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -69,6 +71,67 @@ func TestRelayAssignmentTransportUsesVerifiedHubAndExactResultAcknowledgment(t *
 	client.cfg.TLSInsecureSkip = true
 	if _, err := client.FetchAssignmentOffer(context.Background()); err == nil || calls.Load() != 3 {
 		t.Fatalf("unverified HUB transport attempted: calls=%d err=%v", calls.Load(), err)
+	}
+}
+
+func TestRelayAssignmentUsesDedicatedHubWithoutChangingLegacyTransport(t *testing.T) {
+	legacy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("assignment contacted the legacy HUB")
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer legacy.Close()
+	gateway := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != relayprobe.AssignmentJobPath || r.TLS == nil {
+			t.Errorf("unexpected assignment request: %s", r.URL.Path)
+		}
+		fmt.Fprint(w, `{"status":"offered","check_id":72,"epoch":4}`)
+	}))
+	defer gateway.Close()
+	t.Setenv("RELAY_SNMP_ASSIGNMENT_HUB_URL", gateway.URL)
+	cfg := config.Config{HubURL: legacy.URL, AgentMode: "relay", Agent: config.AgentCfg{Token: "fixture-token"}}
+	client := NewRelaySNMPProbeClientWithIdentity(cfg, func() string { return "fixture-identity" })
+	client.cl = gateway.Client()
+	offer, err := client.FetchAssignmentOffer(context.Background())
+	if err != nil || offer.CheckID != 72 {
+		t.Fatalf("dedicated HUB offer = %+v, %v", offer, err)
+	}
+	if target, err := client.endpoint(relayprobe.JobPath); err != nil || target != legacy.URL+relayprobe.JobPath {
+		t.Fatalf("legacy route changed: %q, %v", target, err)
+	}
+	t.Setenv("RELAY_SNMP_ASSIGNMENT_HUB_URL", "http://127.0.0.1:1")
+	if _, err := client.FetchAssignmentOffer(context.Background()); err == nil || err.Error() != "relay_assignment_verified_hub_required" {
+		t.Fatalf("insecure override received %v", err)
+	}
+}
+
+func TestRelayAssignmentCredentialDistinguishesUnavailableControlFromDenial(t *testing.T) {
+	var status atomic.Int32
+	hub := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != relayprobe.AssignmentJobPath {
+			t.Errorf("wrong credential route: %s", r.URL.Path)
+		}
+		w.WriteHeader(int(status.Load()))
+	}))
+	t.Cleanup(hub.Close)
+	t.Setenv("RELAY_SNMP_ASSIGNMENT_HUB_URL", hub.URL)
+	cfg := config.Config{AgentMode: "relay", Agent: config.AgentCfg{Token: "fixture-token"}}
+	client := NewRelaySNMPProbeClientWithIdentity(cfg, func() string { return "fixture-identity" })
+	client.cl = hub.Client()
+	job := entities.AgentlessJob{
+		CommandID: "fixture-command", CredentialDelivery: entities.AgentlessCredentialReferenceV1,
+		SNMP:        &entities.AgentlessSnmpProfile{ProfileID: 9, BindingID: 11, Version: "v1", Port: 161},
+		Endpoint:    &entities.AgentlessEndpoint{ID: 14, Endereco: "127.0.0.1"},
+		ProbePolicy: &monitoring.ProbePolicy{CredentialRef: "snmp_profile:9"},
+	}
+	for _, code := range []int{http.StatusServiceUnavailable, http.StatusBadGateway, http.StatusTooManyRequests, http.StatusForbidden} {
+		status.Store(int32(code))
+		want := entities.ErrRelayAssignmentCredentialDeferred
+		if code == http.StatusForbidden {
+			want = errSNMPCredentialUnavailable
+		}
+		if profile, err := client.ResolveAssignmentCredentials(t.Context(), job); profile != nil || !errors.Is(err, want) {
+			t.Fatalf("HTTP %d returned the wrong credential outcome: %v", code, err)
+		}
 	}
 }
 

@@ -1494,6 +1494,28 @@ usa arquivo Bolt dedicado com sufixo `.relay-assignment`. O primeiro
 envio usa a observação gravada no Bolt logo após a coleta. Se a entrega
 falhar, o worker reenvia a observação antes de solicitar outra coleta.
 
+Para usar o HTTPS nativo de atribuição, configure no HUB as três variáveis
+`RELAY_SNMP_ASSIGNMENT_TLS_LISTEN_ADDR`, `RELAY_SNMP_ASSIGNMENT_TLS_CERT_FILE`
+e `RELAY_SNMP_ASSIGNMENT_TLS_KEY_FILE`. Use uma porta diferente do listener
+de ingestão, caminhos absolutos sem links simbólicos e certificado com
+cadeia e nome aceitos pelo relay. No HUB Linux, provisione a chave em
+arquivo regular de propriedade da conta do serviço, com modo 0600.
+O listener recusa a chave com acesso de grupo ou de outros usuários.
+Restrinja a nova porta às origens do piloto. No relay,
+`RELAY_SNMP_ASSIGNMENT_HUB_URL` aponta para essa origem HTTPS. A variável
+afeta apenas oferta, claim, resolução da credencial e entrega da atribuição.
+Sem ela, a atribuição continua usando `HUB_URL` com verificação TLS.
+A ingestão e o diagnóstico mantêm o endereço anterior.
+
+O listener faz TLS até o processo do HUB e aceita apenas as duas rotas de
+atribuição. Os logs `relay_snmp_assignment_tls_invalid_config` e
+`relay_snmp_assignment_tls_listener_failed` indicam, respectivamente,
+configuração incompleta/insegura e falha ao abrir a porta ou carregar o
+certificado. Após renovar o certificado, programe o reinício do serviço
+para recarregá-lo. Para rollback, devolva a autoridade ao HUB, preserve
+a outbox e restaure a configuração anterior do relay. Se a porta foi aberta
+só para o piloto, remova as três variáveis do listener e reverta a abertura.
+
 O contrato usa `/v1/relay-snmp-assignment/job` para oferta, claim e credencial
 referenciada, e `/v1/relay-snmp-assignment/result` para entrega. A execução
 exige um job assinado compatível com o check e a epoch da oferta. O recibo
@@ -1501,8 +1523,20 @@ de entrega precisa devolver o mesmo `dedupe_key`. O Runtime recebe as rotas
 upstream no recorte piloto configurado. Um resultado recusado por perda de
 autoridade só sai da fila de envio após ser preservado no bucket
 `relay_assignment_fenced_v1`, com o mesmo identificador. A fila preserva os
-dados se esse armazenamento atingir 8 MiB. Manter o recurso desligado fora do
+dados se esse armazenamento atingir 8 MiB. O código
+`relay_assignment_retention_full` identifica esse limite no log do Agente.
+`relay_assignment_retention_conflict` indica dois resultados diferentes
+com o mesmo ID. Preserve a pendência e o recibo retido para diagnóstico.
+Nesse estado, o resultado continua pendente e o relay adia novas coletas
+delegadas. Preserve o arquivo Bolt para diagnóstico e use o procedimento
+de retorno de autoridade ao HUB para manter a coleta do check.
+Manter o recurso desligado fora do
 laboratório até validar a integração operacional e o piloto físico.
+
+Se a referência de credencial estiver temporariamente indisponível,
+o relay registra `relay_credential_deferred` e interrompe o ciclo antes
+do SNMP. Nenhum resultado operacional é emitido. A reserva da execução
+continua protegida até o vencimento da concessão.
 
 ## Retirada de interface no Discovery
 

@@ -86,6 +86,36 @@ func TestRelaySNMPClientNeverReturnsRawHTTPBodyOrWrongExecutor(t *testing.T) {
 	}
 }
 
+func TestRelaySNMPClientUsesDedicatedTLSWithoutLegacyFallback(t *testing.T) {
+	var requests atomic.Int32
+	dedicated := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(req.Body).Decode(&body); err != nil || body["credential_mode"] != "reference-v1" {
+			t.Error("reference-only claim expected")
+		}
+		if requests.Add(1) == 1 {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		_, _ = w.Write([]byte(`{"status":"ready","executor_id":424,"job":{"cliente_id":3,"snmp":{"community":"fixture-inline"}}}`))
+	}))
+	defer dedicated.Close()
+	t.Setenv("RELAY_SNMP_PROBE_HUB_URL", dedicated.URL)
+	client := NewRelaySNMPProbeClient(config.Config{HubURL: "http://127.0.0.1:1", AgentMode: "relay",
+		AgentID: 424, AgentClientID: 3, Agent: config.AgentCfg{Token: "fixture-relay-key"}})
+	client.cl = dedicated.Client()
+	if _, err := client.FetchProbe(t.Context(), "fixture-command"); !errors.Is(err, errRelayProbeBadRequest) || requests.Load() != 1 {
+		t.Fatalf("diagnostic attempted a legacy fallback: %v, calls=%d", err, requests.Load())
+	}
+	if reply, err := client.FetchProbe(t.Context(), "fixture-command"); !errors.Is(err, errSNMPCredentialUnavailable) || reply.Job != nil {
+		t.Fatal("dedicated listener accepted an inline job")
+	}
+	t.Setenv("RELAY_SNMP_PROBE_HUB_URL", strings.Replace(dedicated.URL, "https://", "http://", 1))
+	if _, err := client.FetchProbe(t.Context(), "fixture-command"); err == nil || requests.Load() != 2 {
+		t.Fatal("cleartext dedicated listener accepted")
+	}
+}
+
 func TestRelaySNMPClientResolvesCredentialWithinCommandAwayFromClaim(t *testing.T) {
 	sensor, err := net.ListenPacket("udp4", "127.0.0.1:0")
 	if err != nil {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/you/aiceberg_agent/internal/domain/entities"
+	"github.com/you/aiceberg_agent/internal/domain/monitoring"
 	"github.com/you/aiceberg_agent/internal/domain/ports"
 )
 
@@ -103,8 +104,8 @@ func validRelaySNMPAssignment(a entities.RelaySNMPJob, command entities.SelfHeal
 		return false
 	}
 	oid, _ := j.Config["snmp_basic_oid"].(string)
-	allowed := oid == "1.3.6.1.2.1.1.1.0" || oid == "1.3.6.1.2.1.1.2.0" || oid == "1.3.6.1.2.1.1.3.0"
-	return allowed && j.Config["snmp_basic_probe"] == true && (j.SNMP.Version == "v1" || j.SNMP.Version == "v2c") && j.TimeoutMs == 1500 && j.Retries == 0 && j.SNMP.Retries == 0 && j.SNMP.TimeoutMs == 1500
+	return monitoring.AllowsSNMPBasicProbe(oid, j.SNMP.Version) && j.Config["snmp_basic_probe"] == true &&
+		j.TimeoutMs == 1500 && j.Retries == 0 && j.SNMP.Retries == 0 && j.SNMP.TimeoutMs == 1500
 }
 
 // Flush retries only persisted results. It never repeats a GET or acknowledges without API acceptance.

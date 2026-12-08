@@ -27,6 +27,8 @@ type RelayAssignmentReplayStore interface {
 	RetainFencedDelegatedSNMP(id string) error
 }
 
+var errRelayAssignmentInterrupted = errors.New("relay_assignment_interrupted")
+
 type RelaySNMPAssignmentWorker struct {
 	client RelayAssignmentClient
 	repo   ports.AgentlessOutboxRepo
@@ -98,7 +100,8 @@ func (w *RelaySNMPAssignmentWorker) execute(ctx context.Context, offer entities.
 	}
 	cycle := fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("relay-snmp-assignment.v1:%d:%d:%d:%s",
 		scope.ClientID, scope.CheckID, scope.Epoch, assignment.Grant.JobSHA256))))
-	executionCtx, cancel := context.WithDeadline(ctx, time.UnixMilli(assignment.Grant.ExpiresAtMS))
+	expires := time.UnixMilli(assignment.Grant.ExpiresAtMS)
+	executionCtx, cancel := context.WithDeadline(ctx, expires)
 	defer cancel()
 	if executionCtx.Err() != nil {
 		return executionCtx.Err()
@@ -107,9 +110,16 @@ func (w *RelaySNMPAssignmentWorker) execute(ctx context.Context, offer entities.
 	if err != nil || !reserved {
 		return err
 	}
+	// The durable reservation may wait on storage beyond the grant's deadline.
+	if executionCtx.Err() != nil || !w.now().Before(expires) {
+		return errRelayAssignmentInterrupted
+	}
 	obs := w.run(executionCtx, job)
-	if executionCtx.Err() != nil || !w.now().Before(time.UnixMilli(assignment.Grant.ExpiresAtMS)) {
-		return errors.New("relay_assignment_interrupted")
+	if executionCtx.Err() != nil || !w.now().Before(expires) {
+		return errRelayAssignmentInterrupted
+	}
+	if obs.Code == entities.RelayAssignmentCredentialDeferred {
+		return entities.ErrRelayAssignmentCredentialDeferred
 	}
 	obs.ID, obs.DedupeKey, obs.CheckID, obs.CommandID = cycle, cycle, job.CheckID, job.CommandID
 	obs.IsPartial, obs.IsFinal = false, true
