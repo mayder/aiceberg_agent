@@ -48,7 +48,7 @@ func TestAgentlessBoltUsageMatchesCommittedRecords(t *testing.T) {
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := store.AdmissionState(); !errors.Is(err, bolt.ErrDatabaseNotOpen) {
+	if _, err := store.AdmissionState(); !errors.Is(err, bolt.ErrDatabaseNotOpen) {
 		t.Fatalf("closed queue reported capacity: %v", err)
 	}
 
@@ -87,8 +87,9 @@ func assertAgentlessBoltUsage(t *testing.T, store *BoltStore, expected int) {
 	if count != expected || items != count || bytes != used {
 		t.Fatalf("queue usage differs from committed Bolt records: items=%d/%d bytes=%d/%d", items, count, bytes, used)
 	}
-	items, slots, err := store.AdmissionState()
-	if err != nil || items != expected || slots != (store.maxBytes-used)/store.minRecordBytes {
-		t.Fatalf("admission disagrees with committed usage: items=%d slots=%d err=%v", items, slots, err)
+	state, err := store.AdmissionState()
+	if err != nil || state.Items != expected || state.Bytes != used || state.ByteLimit != store.maxBytes ||
+		state.MaxNewItems != (store.maxBytes-used)/store.minRecordBytes {
+		t.Fatalf("admission disagrees with committed usage: %+v err=%v", state, err)
 	}
 }

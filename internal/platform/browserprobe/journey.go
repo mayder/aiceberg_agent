@@ -71,7 +71,8 @@ func Decode(recipe []byte) (Journey, error) {
 }
 
 func validate(j Journey) (validatedJourney, error) {
-	if j.Contract != Contract || j.BudgetMS < browserjourney.MinBudget || j.BudgetMS > browserjourney.MaxBudget || len(j.Steps) < 3 || len(j.Steps) > browserjourney.MaxSteps {
+	if j.Contract != Contract || j.BudgetMS < browserjourney.MinBudget || j.BudgetMS > browserjourney.MaxBudget ||
+		len(j.Steps) < browserjourney.MinSteps || len(j.Steps) > browserjourney.MaxSteps {
 		return validatedJourney{}, errRecipe
 	}
 	if !j.scope().Valid() {

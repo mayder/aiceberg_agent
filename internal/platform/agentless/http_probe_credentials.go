@@ -80,7 +80,7 @@ func loadHTTPProbeProfile(path string, job entities.AgentlessJob, request *http.
 		job.Endpoint == nil || job.Endpoint.ID < 1 {
 		return httpProbeProfile{}, false
 	}
-	raw, err := safefile.ReadPrivate(path, 512<<10)
+	raw, err := safefile.ReadPrivate(path, config.MaxHTTPProbeProfileBytes)
 	if err != nil {
 		return httpProbeProfile{}, false
 	}

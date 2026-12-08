@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/you/aiceberg_agent/internal/common/config"
 	"github.com/you/aiceberg_agent/internal/data/local/safefile"
 	"github.com/you/aiceberg_agent/internal/domain/entities"
 	"github.com/you/aiceberg_agent/internal/domain/monitoring"
@@ -43,7 +44,7 @@ func loadVCenterProfile(path string, job entities.AgentlessJob, selection monito
 		job.ProbePolicy.CredentialRef != selection.CredentialRef {
 		return vcenterProfile{}, false
 	}
-	raw, err := safefile.ReadPrivate(path, 512<<10)
+	raw, err := safefile.ReadPrivate(path, config.MaxVCenterProfileBytes)
 	if err != nil {
 		return vcenterProfile{}, false
 	}

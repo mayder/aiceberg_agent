@@ -25,6 +25,7 @@ log_macos_checks
 bash -n scripts/linux/aiceberg-agent-apply-update.sh
 PYTHONDONTWRITEBYTECODE=1 python3 scripts/test_linux_updater.py
 PYTHONDONTWRITEBYTECODE=1 python3 scripts/test_linux_docker_inventory_dpkg.py
+PYTHONDONTWRITEBYTECODE=1 python3 scripts/test_browser_linux_network.py
 
 if [[ -f .env ]]; then
   set -a

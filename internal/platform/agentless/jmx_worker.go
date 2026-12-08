@@ -18,10 +18,7 @@ import (
 	"github.com/you/aiceberg_agent/internal/domain/monitoring"
 )
 
-const (
-	jmxMaxJAR   = 256 << 10
-	jmxMaxReply = 2048
-)
+const jmxMaxReply = 2048
 
 var errJMXWorker = errors.New("jmx_worker_receipt_invalid")
 
@@ -32,7 +29,7 @@ type jmxWorkerReceipt struct {
 }
 
 func invokeJMXWorker(ctx context.Context, settings config.JMXProbeSettings, profile jmxProfile, budget int64) (jmxWorkerReceipt, error) {
-	payload, err := safefile.ReadPrivate(settings.JAR, jmxMaxJAR)
+	payload, err := safefile.ReadPrivate(settings.JAR, config.MaxJMXWorkerJARBytes)
 	if err != nil || sha256.Sum256(payload) != settings.Digest {
 		return jmxWorkerReceipt{}, errors.New("jmx_worker_integrity_failed")
 	}

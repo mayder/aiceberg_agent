@@ -83,6 +83,9 @@ func TestCollectCommandRetriesQueuedObservationWithoutCollectingAgain(t *testing
 	for _, candidate := range []struct{ name, response string }{
 		{"service_error", `{"status":"ok","saved":0,"failed":1,"failure_class":"service"}`},
 		{"incomplete_acknowledgement", `{"status":"ok","saved":`},
+		{"missing_saved_count", `{"status":"ok"}`},
+		{"null_saved_count", `{"status":"ok","saved":null}`},
+		{"trailing_response", `{"status":"ok","saved":1}{"status":"failed"}`},
 	} {
 		t.Run(candidate.name, func(t *testing.T) {
 			verifyCommandDeliveryRetry(t, candidate.response)
@@ -93,15 +96,31 @@ func TestCollectCommandRetriesQueuedObservationWithoutCollectingAgain(t *testing
 func verifyCommandDeliveryRetry(t *testing.T, firstResponse string) {
 	t.Helper()
 	var pulls, deliveries atomic.Int32
+	var firstKey atomic.Value
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		switch req.URL.Path {
 		case "/v1/hub-agentless/jobs":
 			pulls.Add(1)
 			_, _ = w.Write([]byte(`{"status":"ok","jobs":[{"check_id":72,"tipo":"fixture","command_id":"manual-now"}]}`))
 		case "/v1/hub-agentless/observations":
+			var body struct {
+				Observations []struct {
+					DedupeKey string `json:"dedupe_key"`
+				} `json:"observations"`
+			}
+			if err := json.NewDecoder(req.Body).Decode(&body); err != nil || len(body.Observations) != 1 || body.Observations[0].DedupeKey == "" {
+				t.Error("delivery did not send exactly one identifiable observation")
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			key := body.Observations[0].DedupeKey
 			if deliveries.Add(1) == 1 {
+				firstKey.Store(key)
 				_, _ = w.Write([]byte(firstResponse))
 			} else {
+				if firstKey.Load() != key {
+					t.Error("delivery retry changed the observation key")
+				}
 				_, _ = w.Write([]byte(`{"status":"ok","saved":1}`))
 			}
 		default:
@@ -110,7 +129,12 @@ func verifyCommandDeliveryRetry(t *testing.T, firstResponse string) {
 	}))
 	defer server.Close()
 	cfg := config.Config{APIBaseURL: server.URL}
-	outbox := local.NewMemStore()
+	path := filepath.Join(t.TempDir(), "outbox.db")
+	outbox, err := local.NewBoltStore(path, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = outbox.Close() })
 	uc := NewAgentlessHub(cfg, testLogger{}, remote.NewAgentlessHubClient(cfg), repositories.NewAgentlessOutboxRepository(outbox), nil, nil)
 	ctx := context.Background()
 	var pending *AgentlessPendingDeliveryError
@@ -120,10 +144,19 @@ func verifyCommandDeliveryRetry(t *testing.T, firstResponse string) {
 	if queued, _ := outbox.Peek(1); len(queued) != 1 || queued[0].CommandID != "manual-now" {
 		t.Fatal("retryable failure removed the pending observation")
 	}
+	if err := outbox.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := local.NewBoltStore(path, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reopened.Close() })
+	uc = NewAgentlessHub(cfg, testLogger{}, remote.NewAgentlessHubClient(cfg), repositories.NewAgentlessOutboxRepository(reopened), nil, nil)
 	if err := uc.Flush(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if queued, _ := outbox.Peek(1); len(queued) != 0 || pulls.Load() != 1 || deliveries.Load() != 2 {
+	if queued, _ := reopened.Peek(1); len(queued) != 0 || pulls.Load() != 1 || deliveries.Load() != 2 {
 		t.Fatal("the retry did not drain exactly one observation from a single collection")
 	}
 }

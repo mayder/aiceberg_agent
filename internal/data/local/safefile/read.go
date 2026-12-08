@@ -26,6 +26,36 @@ func ReadPrivate(path string, limit int) ([]byte, error) {
 	return readFile(systemPath(filepath.Clean(path)), limit, true)
 }
 
+// ReadPrivateCredential permits explicitly opted-in credential readers to use
+// a protected, handle-validated ACL on Windows. Unix requires owner-only mode.
+func ReadPrivateCredential(path string, limit int) ([]byte, error) {
+	if !filepath.IsAbs(path) {
+		return nil, ErrInvalidFile
+	}
+	return readPrivateCredential(systemPath(filepath.Clean(path)), limit)
+}
+
+// CheckPrivateCredential checks usability under the credential policy without
+// reading secrets. Only collectors that use ReadPrivateCredential should use it.
+func CheckPrivateCredential(path string, limit int) error {
+	if !filepath.IsAbs(path) {
+		return ErrInvalidFile
+	}
+	return checkPrivateCredential(systemPath(filepath.Clean(path)), limit)
+}
+
+func checkBoundedFile(file *os.File, limit int, private bool) error {
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Size() > int64(limit) || (private && !privateFile(info)) {
+		return ErrInvalidFile
+	}
+	return nil
+}
+
 func readBounded(file *os.File, limit int, private bool) ([]byte, error) {
 	defer file.Close()
 	info, err := file.Stat()

@@ -7,6 +7,8 @@ import (
 	"strings"
 )
 
+const MaxIPMIProfileBytes = 128 << 10
+
 func AgentlessIPMISettings() (binary, profiles string) {
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		return "", ""

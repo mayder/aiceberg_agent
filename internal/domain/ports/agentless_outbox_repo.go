@@ -19,7 +19,14 @@ type AgentlessOutboxRepo interface {
 // AgentlessOutboxAdmission bounds how many minimum-size observations could
 // fit. Append still validates the actual serialized size.
 type AgentlessOutboxAdmission interface {
-	AdmissionState() (items int, maxNewItems int64, err error)
+	AdmissionState() (AgentlessOutboxUsage, error)
+}
+
+type AgentlessOutboxUsage struct {
+	Items       int
+	Bytes       int64
+	ByteLimit   int64
+	MaxNewItems int64
 }
 
 // AgentlessDeliveryReader optionally provides stream-safe, fair selection.

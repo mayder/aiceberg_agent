@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/netip"
 
+	"github.com/you/aiceberg_agent/internal/common/config"
 	"github.com/you/aiceberg_agent/internal/data/local/safefile"
 	"github.com/you/aiceberg_agent/internal/domain/entities"
 )
@@ -42,7 +43,7 @@ func telnetTargetAllowed(path string, job entities.AgentlessJob, address netip.A
 	if job.ClienteID < 1 || job.AtivoID < 1 || job.CheckID < 1 || job.ProbePolicy == nil {
 		return false
 	}
-	data, err := safefile.ReadPrivate(path, 128<<10)
+	data, err := safefile.ReadPrivate(path, config.MaxTelnetTargetsBytes)
 	if err != nil {
 		return false
 	}

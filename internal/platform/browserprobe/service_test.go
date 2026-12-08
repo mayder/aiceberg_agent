@@ -45,7 +45,7 @@ onclick="document.querySelector('output').innerText='Reading updated'">Refresh</
 
 	ctx, cancel := context.WithCancel(context.Background())
 	stopped := make(chan error, 1)
-	go func() { stopped <- Serve(ctx, socket, dir, chromium) }()
+	go func() { stopped <- Serve(ctx, socket, dir, chromium, true) }()
 	t.Cleanup(func() {
 		cancel()
 		if err := <-stopped; err != nil {

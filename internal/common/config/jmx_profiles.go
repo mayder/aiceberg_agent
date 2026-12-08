@@ -8,6 +8,9 @@ import (
 	"strings"
 )
 
+const MaxJMXWorkerJARBytes = 256 << 10
+const MaxJMXProfileBytes = 512 << 10
+
 type JMXProbeSettings struct {
 	Java     string
 	JAR      string

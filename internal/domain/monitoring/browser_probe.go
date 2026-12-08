@@ -6,6 +6,8 @@ import (
 	"errors"
 	"math"
 	"regexp"
+
+	"github.com/you/aiceberg_agent/internal/domain/browserjourney"
 )
 
 const BrowserSource = "browser"
@@ -66,7 +68,7 @@ func validBrowserValue(preset string, value float64) bool {
 	case "duration_ms":
 		return value >= 0 && value <= 35000
 	case "steps_completed":
-		return value >= 3 && value <= 10
+		return value >= browserjourney.MinSteps && value <= browserjourney.MaxSteps
 	default:
 		return false
 	}

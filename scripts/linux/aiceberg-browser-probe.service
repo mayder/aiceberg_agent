@@ -13,9 +13,12 @@ StateDirectory=aiceberg-browser-probe
 StateDirectoryMode=0700
 Environment=AICEBERG_BROWSER_CHROMIUM=/usr/bin/chromium
 EnvironmentFile=-/etc/aiceberg/browser-probe.env
-ExecStart=/usr/local/bin/aiceberg-browser-probe -socket /run/aiceberg-browser-probe/runner.sock -recipes /var/lib/aiceberg-browser-probe/recipes -chromium ${AICEBERG_BROWSER_CHROMIUM}
+ExecStart=/usr/local/bin/aiceberg-browser-probe -socket /run/aiceberg-browser-probe/runner.sock -recipes /var/lib/aiceberg-browser-probe/recipes -chromium ${AICEBERG_BROWSER_CHROMIUM} -jitless
 Restart=on-failure
 RestartSec=3
+TasksMax=384
+CPUQuota=100%
+MemoryMax=1536M
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true

@@ -25,6 +25,7 @@ func (uc *AgentlessHub) Flush(ctx context.Context) error {
 	if uc.cfg.AgentlessDeliveryPriority {
 		return uc.flushPriority(ctx)
 	}
+	uc.deliveryBatchLimit = 0
 	for i := 0; i < agentlessFlushBatches; i++ {
 		if err := ctx.Err(); err != nil {
 			return err

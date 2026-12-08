@@ -3,13 +3,16 @@ package remote
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"github.com/you/aiceberg_agent/internal/common/config"
-	"github.com/you/aiceberg_agent/internal/domain/entities"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/you/aiceberg_agent/internal/common/config"
+	"github.com/you/aiceberg_agent/internal/domain/entities"
 )
 
 func TestAgentlessAttemptTimingIsExplicitUTCWithoutMutatingObservation(t *testing.T) {
@@ -48,6 +51,17 @@ func TestAgentlessAttemptTimingIsExplicitUTCWithoutMutatingObservation(t *testin
 	}
 	if attempts[0]["delivery_timing"].(map[string]any)["hub_send_started_at"] == attempts[1]["delivery_timing"].(map[string]any)["hub_send_started_at"] {
 		t.Fatal("retry reused attempt time")
+	}
+}
+
+func TestAgentlessDeliveryTransportErrorDoesNotExposeURL(t *testing.T) {
+	const private = "fixture-private-endpoint"
+	client := NewAgentlessHubClient(config.Config{APIBaseURL: "https://example.invalid/" + private})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	err := client.SendObservations(ctx, []entities.AgentlessObservation{{CheckID: 1}})
+	if !errors.Is(err, context.Canceled) || strings.Contains(err.Error(), private) {
+		t.Fatal("delivery leaked the API URL or lost the cancellation cause")
 	}
 }
 

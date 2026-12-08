@@ -57,6 +57,9 @@ func TestAgentlessHubMixedLoadSurvivesDeliveryOutageAndRestart(t *testing.T) {
 		t.Fatalf("unexpected durable queue after collection: records=%d bytes=%d", n, used)
 	}
 	probes.assertCollection(t)
+	if headroom, pending, err := hub.OutboxAdmissionSnapshot(); err != nil || headroom != 0 || pending != 64 {
+		t.Fatalf("unexpected admission at capacity: headroom=%d pending=%d err=%v", headroom, pending, err)
+	}
 
 	var delivery *remote.AgentlessDeliveryError
 	if err := hub.Flush(ctx); !errors.As(err, &delivery) || delivery.HTTPStatus != http.StatusServiceUnavailable {
@@ -82,6 +85,9 @@ func TestAgentlessHubMixedLoadSurvivesDeliveryOutageAndRestart(t *testing.T) {
 	}
 	if n, _ := recovered.Len(); n != 0 {
 		t.Fatalf("the recovered receiver left %d observations pending", n)
+	}
+	if headroom, pending, err := restartedHub.OutboxAdmissionSnapshot(); err != nil || headroom != 64 || pending != 0 {
+		t.Fatalf("unexpected admission after recovery: headroom=%d pending=%d err=%v", headroom, pending, err)
 	}
 	receipts.assertDelivery(t)
 	probes.assertCollection(t)

@@ -6,6 +6,8 @@ import (
 	"strings"
 )
 
+const MaxHTTPProbeProfileBytes = 512 << 10
+
 func AgentlessHTTPProbeProfilesFile() string {
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		return ""

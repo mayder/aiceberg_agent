@@ -17,19 +17,20 @@ import (
 )
 
 type AgentlessHub struct {
-	cfg             config.Config
-	log             logger.Logger
-	client          *remote.AgentlessHubClient
-	outbox          ports.AgentlessOutboxRepo
-	settings        func() AgentlessSettings
-	store           AgentlessTargetsStore
-	mu              sync.RWMutex
-	flushMu         sync.Mutex
-	deliveryOrdinal uint64
-	runSlot         chan struct{}
-	probeAdmission  *agentlessProbeAdmission
-	targets         []entities.AgentlessJob
-	targetsExpireAt time.Time
+	cfg                config.Config
+	log                logger.Logger
+	client             *remote.AgentlessHubClient
+	outbox             ports.AgentlessOutboxRepo
+	settings           func() AgentlessSettings
+	store              AgentlessTargetsStore
+	mu                 sync.RWMutex
+	flushMu            sync.Mutex
+	deliveryOrdinal    uint64
+	deliveryBatchLimit int
+	runSlot            chan struct{}
+	probeAdmission     *agentlessProbeAdmission
+	targets            []entities.AgentlessJob
+	targetsExpireAt    time.Time
 }
 
 type AgentlessSettings struct {
@@ -340,18 +341,34 @@ func (uc *AgentlessHub) SyncTargets(ctx context.Context) error {
 
 // OutboxAdmissionSnapshot reports current pending observations and the limit used for admission.
 func (uc *AgentlessHub) OutboxAdmissionSnapshot() (headroom, pending int, err error) {
-	countLimit := agentlessFlushBatches * uc.flushBatchSize()
-	byteSlots := int64(countLimit)
+	state, err := uc.OutboxRuntimeSnapshot()
+	return state.AdmissionHeadroom, state.PendingItems, err
+}
+
+type AgentlessOutboxSnapshot struct {
+	PendingItems      int
+	PendingBytes      int64
+	ByteLimit         int64
+	CountLimit        int
+	AdmissionHeadroom int
+}
+
+// OutboxRuntimeSnapshot reports the committed usage used by the admission gate.
+func (uc *AgentlessHub) OutboxRuntimeSnapshot() (AgentlessOutboxSnapshot, error) {
+	state := AgentlessOutboxSnapshot{CountLimit: agentlessFlushBatches * uc.flushBatchSize()}
+	usage := ports.AgentlessOutboxUsage{MaxNewItems: int64(state.CountLimit)}
 	if admission, ok := uc.outbox.(ports.AgentlessOutboxAdmission); ok {
-		pending, byteSlots, err = admission.AdmissionState()
+		var err error
+		usage, err = admission.AdmissionState()
 		if err != nil {
-			return 0, 0, err
+			return AgentlessOutboxSnapshot{}, err
 		}
 	} else {
-		pending, _ = uc.outbox.Len()
+		usage.Items, usage.Bytes = uc.outbox.Len()
 	}
-	countSlots := max(0, countLimit-pending)
-	return int(min(int64(countSlots), byteSlots)), pending, nil
+	state.PendingItems, state.PendingBytes, state.ByteLimit = usage.Items, usage.Bytes, usage.ByteLimit
+	state.AdmissionHeadroom = int(min(int64(max(0, state.CountLimit-usage.Items)), usage.MaxNewItems))
+	return state, nil
 }
 
 func (uc *AgentlessHub) agentlessJobsLimit(st AgentlessSettings) int {

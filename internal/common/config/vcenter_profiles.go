@@ -7,6 +7,8 @@ import (
 	"strings"
 )
 
+const MaxVCenterProfileBytes = 512 << 10
+
 func AgentlessVCenterProfilesFile() string {
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		return ""

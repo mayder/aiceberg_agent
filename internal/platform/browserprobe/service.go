@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/you/aiceberg_agent/internal/data/local/safefile"
@@ -25,7 +26,7 @@ type service struct {
 
 // Serve starts a local runner. The socket directory is provisioned for the
 // service owner and a dedicated HUB group, without write access for the group.
-func Serve(ctx context.Context, socket, recipes, chromium string) error {
+func Serve(ctx context.Context, socket, recipes, chromium string, jitless bool) error {
 	if !browserSupported(chromium) || !privateDirectory(recipes) || !privateDirectory(filepath.Dir(socket)) ||
 		!filepath.IsAbs(socket) || socket != filepath.Clean(socket) || len(socket) > 100 {
 		return errors.New("browser_service_invalid_configuration")
@@ -38,8 +39,12 @@ func Serve(ctx context.Context, socket, recipes, chromium string) error {
 	if err := os.Chmod(socket, 0o660); err != nil {
 		return err
 	}
+	settings := launchSettings{jitless: jitless || jitlessRequested()}
+	if runtime.GOOS == "linux" {
+		settings.profileRoot = filepath.Dir(socket)
+	}
 	runner := service{recipes: recipes, run: func(ctx context.Context, journey Journey) Receipt {
-		return Run(ctx, chromium, journey)
+		return runConfigured(ctx, chromium, journey, nil, settings)
 	}, slot: make(chan struct{}, 1)}
 	server := &http.Server{
 		Handler: runner.handler(), ReadHeaderTimeout: 2 * time.Second, ReadTimeout: 2 * time.Second,

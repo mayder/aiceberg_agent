@@ -17,16 +17,21 @@ func main() {
 	chromium := flag.String("chromium", "", "absolute path to the managed Chrome or Chromium binary")
 	socket := flag.String("socket", "", "absolute path for the local HUB runner socket")
 	recipes := flag.String("recipes", "", "directory containing approved private journey recipes")
+	jitless := flag.Bool("jitless", false, "require Chromium to disable JavaScript JIT in service mode")
 	flag.Parse()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if *socket != "" {
-		if *recipePath != "" || browserprobe.Serve(ctx, *socket, *recipes, *chromium) != nil {
+		if *recipePath != "" || browserprobe.Serve(ctx, *socket, *recipes, *chromium, *jitless) != nil {
 			_, _ = os.Stderr.WriteString("browser runner service unavailable\n")
 			os.Exit(1)
 		}
 		return
+	}
+	if *jitless {
+		flag.Usage()
+		os.Exit(2)
 	}
 	data, err := safefile.ReadPrivate(*recipePath, browserprobe.MaxRecipe)
 	if err != nil {

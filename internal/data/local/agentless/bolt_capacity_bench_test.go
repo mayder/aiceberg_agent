@@ -18,7 +18,7 @@ func BenchmarkAgentlessBoltCapacity(b *testing.B) {
 			b.Run("admission", func(b *testing.B) {
 				b.ReportAllocs()
 				for b.Loop() {
-					if _, _, err := store.AdmissionState(); err != nil {
+					if _, err := store.AdmissionState(); err != nil {
 						b.Fatal(err)
 					}
 				}

@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/you/aiceberg_agent/internal/common/config"
 	"github.com/you/aiceberg_agent/internal/data/local/safefile"
 	"github.com/you/aiceberg_agent/internal/domain/entities"
 	"github.com/you/aiceberg_agent/internal/domain/monitoring"
@@ -48,7 +49,7 @@ func loadIPMIProfile(path string, job entities.AgentlessJob, selection monitorin
 		job.ProbePolicy.CredentialRef != selection.CredentialRef {
 		return ipmiProfile{}, false
 	}
-	raw, err := safefile.ReadPrivate(path, 128<<10)
+	raw, err := safefile.ReadPrivate(path, config.MaxIPMIProfileBytes)
 	if err != nil {
 		return ipmiProfile{}, false
 	}

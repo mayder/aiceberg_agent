@@ -120,7 +120,11 @@ func verifyRealJolokiaAuthentication(t *testing.T, job entities.AgentlessJob, en
 		t.Fatal("different client obtained access to the JVM")
 	}
 	wrong := profile
-	wrong.Password = "fixture-invalid-password"
+	if profile.Method == "bearer" {
+		wrong.Token = "fixture-invalid-token"
+	} else {
+		wrong.Password = "fixture-invalid-password"
+	}
 	writeFixtureHTTPProfiles(t, wrong)
 	rejected := RunJob(context.Background(), job)
 	if rejected.Code != httpAccessDenied || rejected.ProbeReport == nil || rejected.ProbeReport.Reason != "configuration" {

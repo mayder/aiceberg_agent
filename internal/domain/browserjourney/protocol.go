@@ -14,6 +14,7 @@ const (
 	RunPath     = "/v1/run"
 	BrowserKind = "browser"
 	MaxWire     = 4096
+	MinSteps    = 2
 	MaxSteps    = 10
 	MinBudget   = 1000
 	MaxBudget   = 30000
@@ -68,7 +69,7 @@ func (r Receipt) Matches(request Request) bool {
 	}
 	switch r.Outcome {
 	case "ok":
-		return r.Completed >= 3
+		return r.Completed >= MinSteps
 	case "step_failed", "resource_limit", "cancelled", "timeout":
 		return true
 	case "invalid_recipe", "not_allowed", "runner_unavailable", "busy":

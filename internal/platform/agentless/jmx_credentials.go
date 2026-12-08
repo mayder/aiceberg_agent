@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/you/aiceberg_agent/internal/common/config"
 	"github.com/you/aiceberg_agent/internal/data/local/safefile"
 	"github.com/you/aiceberg_agent/internal/domain/entities"
 	"github.com/you/aiceberg_agent/internal/domain/monitoring"
@@ -37,7 +38,7 @@ func loadJMXProfile(path string, job entities.AgentlessJob, selection monitoring
 		job.ProbePolicy == nil || job.ProbePolicy.CredentialRef != selection.CredentialRef {
 		return jmxProfile{}, false
 	}
-	body, err := safefile.ReadPrivate(path, 512<<10)
+	body, err := safefile.ReadPrivate(path, config.MaxJMXProfileBytes)
 	if err != nil {
 		return jmxProfile{}, false
 	}

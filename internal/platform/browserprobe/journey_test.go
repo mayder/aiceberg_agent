@@ -34,6 +34,9 @@ func TestDecodeRejectsUnreviewedActionsAddressesAndArguments(t *testing.T) {
 		"no assertion": func(j *Journey) {
 			j.Steps[2] = Step{Action: "click", TestID: "refresh"}
 		},
+		"navigation only": func(j *Journey) {
+			j.Steps = j.Steps[:1]
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			recipe := testRecipe("http://127.0.0.1")

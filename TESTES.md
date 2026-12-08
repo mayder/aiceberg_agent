@@ -1105,6 +1105,23 @@ um único registro na fila Bolt com 1 byte livre. Confere que o Agente
 adia rotina e comando manual, recusa uma nova gravação e volta a
 executar após o servidor confirmar a entrega do registro pendente.
 
+`TestAgentlessPriorityPartialAckReplaysOnlyWithStableDedupe` reabre
+uma fila Bolt com um registro legado sem chave explícita. O HUB deriva
+a mesma chave usada no envio, separa o registro recusado e confirma os
+outros dois registros. Quando uma observação não possui chave estável,
+o teste de confirmação ambígua verifica que o HUB não divide o lote.
+
+`TestAgentlessPriorityCarriesHTTPSizeLimitIntoNextFlush` enfileira 512
+registros e usa um receptor local que devolve HTTP 413 para lotes com
+mais de um registro. A primeira entrega usa as oito tentativas e mantém
+a fila íntegra. Na rodada seguinte o HUB usa lotes menores e confirma
+registros sem ultrapassar o limite de tentativas da rodada.
+
+`TestAgentlessPriorityAppliesReducedLimitToPendingSplits` confirma que,
+após reduzir um lote de oito para dois registros, os lotes já divididos
+respeitam o limite descoberto. As dez observações são entregues sem
+outro HTTP 413 na mesma rodada.
+
 `TestAgentlessBoltUsageMatchesCommittedRecords` compara os arquivos
 Bolt com os totais usados para admissão após inclusão, substituição,
 recusa por tamanho, ACK repetido, expiração e reabertura. A suíte de
@@ -1144,6 +1161,20 @@ recibos do Web e a qualificação pelo validador. Um timeout posterior
 reinicia a sequência e o estado do check operacional é preservado.
 
 O SSH restrito usa servidor SSH em loopback e chaves Ed25519 efêmeras.
+`TestAgentlessHubOnlyAdvertisesSSHWithPrivateProfile` confere a consulta
+de jobs sem capacidade SSH quando o arquivo de perfis está ausente,
+compartilhado, aponta por link ou ultrapassa 512 KiB. A capacidade volta
+quando o arquivo local atende aos requisitos de leitura do coletor.
+`TestAgentlessHubAdvertisesIPMIVCenterAndTelnetWhenReady` verifica na
+consulta de jobs que as três capacidades desaparecem sem o arquivo
+privado exigido. IPMI também exige um `ipmitool` executável. A ausência
+desse binário não impede vCenter nem Telnet de anunciar suporte.
+`TestAgentlessHubOnlyAdvertisesSQLWithReadablePrivateProfiles` confere
+MySQL e PostgreSQL separadamente na consulta de jobs. A falta de um
+arquivo, permissões compartilhadas ou tamanho acima de 512 KiB
+suprimem apenas a capacidade do coletor afetado. O pré-voo verifica
+metadados do arquivo. A leitura e a vinculação das credenciais continuam
+sob responsabilidade do coletor a cada execução.
 `go test -race ./internal/platform/agentless -run 'SSHProbe'` cobre
 autenticação por chave, escopo, chave de host divergente, comando fixo,
 saída excedida, cancelamento e leitura de valor zero.
@@ -1220,9 +1251,30 @@ runner instalado usa a cadeia de confiança do sistema.
 A fixture navega, clica, lê estado via GET e confirma texto visível. Cobre
 bloqueio de POST, subrecurso e redirect externos, corpo excessivo e
 cancelamento de uma requisição ativa.
+Pelo socket local, uma navegação chega à origem e permanece parada até
+o limite do runner. O teste confere `browser_timeout` com motivo
+`budget`, a remoção do perfil temporário e o sucesso da coleta seguinte
+na mesma instância do runner, sem reiniciá-la.
 O teste de sandbox executa um wrapper com `--no-sandbox` e confirma
 `runner_unavailable` e zero requisições à origem. A regra de argumentos
-também roda nativamente na fixture Ubuntu arm64 sem depender de Chromium.
+recusa as opções que desativam camadas de isolamento ou permitem depurar
+processos confinados, inclusive com apenas um hífen ou com valor associado.
+A verificação de argumentos também roda nativamente em Ubuntu arm64 sem
+depender de Chromium.
+
+A unidade Linux exige `-jitless` e o runner verifica o argumento efetivo
+do Chromium antes de navegar. `TestChromiumRejectsConflictingJavaScriptArgumentsBeforeLoadingPage`
+confirma, com Chrome real, que uma segunda configuração JavaScript
+invalida a execução e produz zero requisições à origem. A jornada de
+controle com a opção única foi concluída. O perfil efêmero e os sockets do Chromium
+ficam sob o diretório do socket do runner no Linux. A fixture do HUB
+executa com `AICEBERG_BROWSER_JITLESS=0` para provar que a opção explícita
+prevalece. O ensaio sob SELinux enforcing deve confirmar a navegação e
+o recibo com o runner instalado.
+Uma recusa `EACCES` ou `EPERM` de conexão à origem aprovada gera um aviso
+por execução no journal do runner, identificado pelo check, sem expor URL
+ou endereço. Para confirmar se a recusa veio do SELinux, correlacione o
+aviso com um AVC do host. Falhas de rede gerais não geram esse aviso.
 
 Validar a unidade Linux do pacote com `systemd-analyze verify`. A fixture
 Ubuntu arm64 compila e inicia o runner sob um UID dedicado, confirma
@@ -1233,6 +1285,53 @@ jornada com Chromium e sandbox é um ensaio separado.
 
 Num laboratório Linux com systemd, executar
 `sudo python3 scripts/check-browser-linux-network.py --fixture-ip <ip-local-da-vm>`.
+Com um segundo endereço privado já atribuído ao laboratório, passe
+`--unlisted-ip <segundo-ip-da-vm>`. O teste confirma que os dois destinos
+são alcançáveis antes da restrição e que, depois da liberação do primeiro,
+o segundo segue bloqueado. O ensaio com dois destinos passou em Ubuntu
+24.04 arm64 com cgroup v2 e systemd. Esse laboratório estava com AppArmor
+e a prova de confinamento SELinux do runner instalado segue separada.
+Antes de instalar a unidade extraída do pacote assinado, usar
+`python3 scripts/check-browser-linux-network.py --check-unit-only --service <arquivo>`.
+Para qualificar o arquivo da unidade com os drop-ins, passe a saída de
+`systemctl cat aiceberg-browser-probe.service` para `--service /dev/stdin`
+e repita `--allow-ip` para cada endereço aprovado. A validação estática
+confere a lista exata de IPs, a conta de serviço, os diretórios e suas
+permissões, a invocação do runner, as declarações de ambiente e os limites
+de processos, CPU e memória. Deve recusar IPs extras, sub-redes mais amplas
+e drop-ins que redefinam ou removam as diretivas verificadas.
+Antes do ensaio instalado, confira o executável Chromium selecionado no
+`EnvironmentFile`, se presente.
+Confirme a aplicação efetiva no cgroup e sob o SELinux do host.
+[Referência das regras de IP do systemd](https://www.freedesktop.org/software/systemd/man/250/systemd.resource-control.html).
+Com o serviço iniciado, execute
+`sudo python3 scripts/check-browser-linux-network.py --check-installed`
+com os mesmos `--allow-ip`. O verificador consulta a unidade carregada
+pelo systemd, o contexto do processo e a política SELinux ativa por
+`seinfo` (SETools). Deve recusar unidade aguardando reload, processo
+fora de `aiceberg_browser_probe_t` e modo permissivo global ou do domínio.
+No systemd 255, uma unidade transitória confirmou a leitura das regras
+carregadas. O verificador aceitou a lista exata e recusou um IP extra e
+a ausência do bloqueio padrão para IPv6.
+O inode de `/proc/<pid>/exe` deve corresponder ao binário instalado no
+início e no fim da verificação. A fixture de arquivos confirmou recusa
+após substituição atômica, mesmo com bytes iguais, e aceitou a nova
+identidade depois da troca do executável em uso. O reteste no Linux arm64
+confirmou o mesmo resultado com dois processos e `/proc` real.
+O teste de jornada ainda precisa confirmar a origem aprovada, a recusa
+de origem fora da lista e o recibo no AIceberg.
+Os fontes `scripts/linux/aiceberg_browser_probe.te` e
+`scripts/linux/aiceberg_browser_probe.fc` foram compilados e empacotados
+no Oracle Linux 9.6 do HUB 4 com `checkmodule` e `semodule_package`.
+O pacote temporário foi removido sem carregamento. A instalação e a
+jornada sob Enforcing ainda são provas de campo.
+Uma cópia do estado SELinux ativo do HUB 4 foi recompilada no laboratório
+Ubuntu arm64 com `semodule -n` e raízes isoladas. O módulo foi listado
+na cópia e os novos tipos de contexto do executável e das receitas
+apareceram no resultado. O ensaio não recarregou a política do HUB.
+Sem `--allow-ip`, a verificação estática exige somente loopback. Ela
+recusa redefinições das diretivas protegidas, inclusive reset, e linhas
+continuadas.
 O roteiro abre duas fixtures HTTP locais e aplica as mesmas regras da
 unidade a processos transitórios. Verifica loopback liberado, IP fora da
 lista bloqueado e acesso restaurado somente após incluir o IP exato.
@@ -1266,12 +1365,61 @@ lê heap e threads por referência, recusa senha incorreta e CA
 desconhecida, bloqueia outro cliente e recupera a coleta com o perfil
 autorizado. A fixture verifica também a recusa de um comando fora da
 política de leitura e encerra a JVM no final.
+Com `--auth bearer`, a mesma JVM Jolokia 2.6.5 usa autenticação delegada
+a um serviço descartável em loopback. O Agente lê heap e threads por
+HTTPS, recusa token inválido, cliente de outro escopo e CA desconhecida,
+recupera com o perfil correto e mantém o token fora do recibo. O ensaio
+confirma a política de somente leitura e remove a JVM e o serviço local.
+
+`python3 scripts/test_browser_linux_network.py` valida os formatos de
+saída do bpftool, a recusa quando falta um filtro do systemd e o vínculo
+do PID ao cgroup. O ensaio usa respostas sintéticas. A checagem instalada
+e a jornada que confirma bloqueio de rede são executadas no Linux.
 
 `python3 scripts/check-jmx-collector.py` compila o executor JMX direto com
 `javac --release 17` e usa o agente nativo de gerenciamento do OpenJDK com
 JMX RMI/TLS e credencial somente leitura. Cobre as seis métricas, porta
 anunciada fora do perfil, CA e identidade TLS, credencial e prazo total.
+Uma JVM real que anuncia outro hostname na resposta do registry é recusada
+mesmo com a porta autorizada. O executor também recusa um perfil com nome
+DNS associado a um IP de loopback.
+O mesmo ensaio usa o comando manual do HUB e um receptor local com
+HTTP 503. Confirma o anúncio JMX, a gravação das seis métricas no Bolt,
+o reenvio após reabrir o arquivo e a preservação da chave de deduplicação.
+Somente o horário da tentativa de envio muda. O HUB não faz uma nova
+coleta e o recibo não contém a credencial.
+Na árvore integrada com a prévia do PKG-121, o ensaio usa também
+`RunJobWithPartials` contra a mesma JVM. Confirma um único recibo de
+diagnóstico com a chave, unidade e valor de uptime esperados e sem
+lote de séries de rotina. Validado com OpenJDK 21 e `GOFLAGS=-race`.
 O teste encerra as JVMs e remove os arquivos da fixture.
+`TestJMXProbeRequiresAtLeastOneSelectedMetric` confirma que o HUB
+reporta `jmx_response_rejected` quando o executor retorna somente
+métricas fora da seleção do check. Se houver uma amostra válida da
+seleção, o HUB a preserva, inclusive quando o valor é zero.
+Para ensaiar um instalador já verificado, passe
+`--worker-jar <aiceberg-jmx-probe.jar>` com o `.sha256` ao lado.
+O script recusa um JAR divergente antes de iniciar a JVM.
+
+Na validação do empacotador em 06/12/2026, foram gerados os cinco
+instaladores em diretório descartável com chave Ed25519 de teste.
+O verificador conferiu as cinco assinaturas e os cinco SHA-256.
+O reteste de 07/12 confirmou que uma falha de compilação após iniciar
+o empacotamento não expõe a saída e limpa a área intermediária.
+A ausência da chave obrigatória aborta antes da compilação.
+O caminho de sucesso voltou a confirmar os cinco SHA-256 e assinaturas
+com uma chave descartável de laboratório.
+Os quatro pacotes Unix incluíram o runner, o JAR e seu checksum.
+As unidades Linux incluíram o orçamento do Chromium sem JIT e os
+limites de tarefas, CPU, memória e egress. Com o JAR extraído do
+tarball Linux amd64, o ensaio OpenJDK 17 leu as seis métricas e
+confirmou as recusas de porta, CA, credencial e hostname. O ZIP Windows
+incluiu o Agente. Os artefatos e a chave de teste foram removidos.
+Após integrar o ensaio JMX ao build assinado, o empacotador executou a
+prova RMI/TLS e a suíte Go com `-race` antes de gerar os arquivos. A
+verificação externa confirmou novamente os cinco SHA-256 e assinaturas
+Ed25519 de teste. A prova do build é local. O aceite do HUB instalado
+requer um recibo com as seis métricas no AIceberg.
 
 A fixture JMX empacota o JAR localmente e chama o coletor pelo fluxo
 normal `RunJob`. Comprova dados de heap, uptime e threads, escopo e
@@ -1301,6 +1449,19 @@ privada de fixture. Para v1, v2c e v3 com SHA/AES authPriv, verifica GET de
 credencial inválida e recuperação com a referência original. O ensaio
 verifica o recibo e a ausência de segredos na observação serializada. O
 daemon e os arquivos temporários são removidos pelo teste.
+
+## PKG-116/L08 — Credenciais SQL no Windows
+
+Em Windows, `go test -count=1 ./internal/data/local/safefile -run TestPrivateCredentialWindowsUsesFileACL`
+verifica uma DACL protegida no sistema de arquivos. O teste cobre leitura
+do proprietário com SYSTEM e Administradores locais, recusa do grupo
+Usuários, herança desprotegida, fluxo de dados alternativo e limite de tamanho.
+Em Windows, `go test -count=1 ./internal/data/remote -run TestAgentlessHubAdvertisesSQLWithAnApprovedWindowsACL`
+confere a consulta de jobs. Os dois protocolos são anunciados quando
+o perfil local tem uma DACL válida e deixam de ser anunciados quando
+o mesmo arquivo passa a permitir acesso ao grupo Usuários.
+O `go test -c` com `GOOS=windows GOARCH=amd64` confirma a compilação, e o
+aceite em campo exige executar a suíte nativa e os checks MySQL e PostgreSQL.
 
 ## PKG-116/L09 — Admissão e isolamento do HUB
 

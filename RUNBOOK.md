@@ -873,6 +873,102 @@ e as demais unidades.
 
 ### Publicação assinada do agente
 
+A máquina de build precisa de JDK 17 ou posterior em `JAVA_HOME` ou no
+`PATH`. O build compila o executor JMX para Java 17 e inclui
+`aiceberg-jmx-probe.jar` e seu SHA-256 nos compactados de Linux e macOS.
+O empacotador confere o conteúdo dos dois arquivos nos compactados antes
+de produzir o manifesto e as assinaturas.
+O build registra a versão exata do `javac`. O alvo Java 17 mantém a
+compatibilidade de execução, mas compiladores diferentes podem gerar
+JARs com SHA-256 diferente. Para instalar ou reverter, use o JAR e o
+digest extraídos do mesmo pacote cuja assinatura foi verificada.
+O empacotador usa Python 3 para finalizar a saída. Em builds assinados,
+ele também executa o JAR com a JVM TLS descartável e a suíte nativa
+do Agente antes de gerar os compactados, com OpenSSL e um compilador C
+compatível com `go test -race`.
+JMX direto continua opcional e requer Java e perfil TLS no HUB que for executá-lo.
+O HUB só anuncia o coletor se o caminho absoluto responder como Java 17
+ou posterior,
+o arquivo de perfis puder ser aberto como arquivo privado de até 512 KiB
+e o JAR privado corresponder ao SHA-256 configurado. A coleta confere
+novamente o JAR e valida a propriedade, as permissões e o escopo do perfil.
+A verificação de versão respeita um prazo curto e reaproveita o resultado
+entre consultas. Alterações no executável invalidam o resultado anterior.
+
+Para o piloto do HUB 70 no Inspect:
+
+O código publicado em `0.8.72-rc.20` já inclui o adaptador JMX e confere
+o SHA-256 do JAR antes de executá-lo. O pacote publicado não contém esse
+JAR. A candidata inclui o artefato no pacote assinado e verifica os
+pré-requisitos locais antes de anunciar a capacidade. Em 07/12/2026,
+o pré-voo no HUB 70 encontrou zero processos Java e nenhum executável
+no `PATH` ou nos diretórios usuais do sistema e do Agente. O piloto
+precisa do JAR de origem verificada, Java 17 ou 21 e perfil TLS local.
+No Ubuntu 24.04.4 amd64 do HUB, `apt-get --simulate --no-install-recommends`
+com `openjdk-17-jre-headless` ou `openjdk-21-jre-headless` apresentou
+quatro instalações em cada caso, zero atualizações e zero remoções.
+Repetir a simulação na janela e registrar o plano antes de provisionar.
+Fixar `AICEBERG_JMX_JAVA` ao caminho da JVM escolhida, independente da
+alternativa global de `java`. O pré-voo não instalou pacotes.
+
+1. Registre a versão instalada, o usuário efetivo, o supervisor que
+   inicia o Agente e seus checks ativos. Confirme que a versão anterior
+   e a configuração específica do Agente estão disponíveis para rollback.
+   Se a instância estiver fora de uma unidade systemd, identifique o
+   mecanismo de atualização e retorno antes de executar o piloto.
+   `scripts/linux/install.sh` habilita uma unidade systemd e pode iniciar
+   uma segunda instância se o Agente já roda por outro supervisor.
+   No pré-voo do HUB 70, o processo ativo pertencia a `deploy`, usava
+   `/home/deploy/aiceberg-agent/bin/aiceberg_agent`, tinha diretório de
+   trabalho `/home/deploy/aiceberg-agent` e estava fora de uma unidade
+   própria do Agente. A inspeção de 06/12/2026 confirmou uma única
+   instância, sem argumentos nem `AGENT_ENV_FILE`, com stdout e stderr
+   em arquivos distintos no diretório do Agente. Reconfirme esses dados
+   na janela. A retomada precisa conservar o ambiente efetivo de
+   lançamento e os dois destinos de log. O diretório e o binário, por
+   si sós, são insuficientes para reconstruir o comando. O atualizador
+   Linux padrão tenta `systemctl`, `service` e, por fim, inicia o binário
+   como o usuário que executa o script privilegiado. Ele também instala
+   somente o executável. Para este HUB, use a troca supervisionada do
+   executável no mesmo caminho e provisione o JAR separadamente.
+   Antes de parar o processo, confirme que a versão anterior assinada
+   corresponde ao executável ativo e que é possível reproduzir o usuário,
+   diretório, argumentos, configuração e destino de logs originais.
+   Preserve a configuração em backup restrito, sem copiar credenciais
+   para o recibo. Se o mecanismo original de inicialização não puder ser
+   reproduzido, encerre o pré-voo sem parar o Agente.
+2. Verifique a assinatura do instalador Linux amd64 e seu checksum.
+   No HUB, extraia o JAR e o `.sha256` para um diretório privado do
+   usuário efetivo do Agente e aplique modo 0600 ao JAR. Como esse usuário, execute
+   `python3 scripts/check-jmx-collector.py --runtime-only --worker-jar <jar-extraído> --java <java-absoluto> --expected-sha256 <digest-verificado>`
+   com o `.sha256` extraído ao lado e o executável exato de `AICEBERG_JMX_JAVA`.
+   Obtenha o digest do instalador cuja assinatura foi verificada.
+   Depois de provisionar o JAR, repita com o caminho que o Agente abrirá
+   e confirme o mesmo valor em `AICEBERG_JMX_WORKER_SHA256`. A prova
+   confere proprietário, modo privado, digest e a versão do Java antes
+   de executar o JAR com entrada vazia. O ensaio JMX/TLS completo roda
+   em laboratório com JDK e Go.
+3. Provisione o JAR e o JSON de perfis com modo 0600 e propriedade do
+   usuário efetivo do Agente. Use um diretório da versão candidata para
+   o JAR e o checksum. No rollback, restaure o caminho e o digest do
+   ambiente anterior juntos. Configure `AICEBERG_JMX_JAVA`,
+   `AICEBERG_JMX_WORKER_JAR`, `AICEBERG_JMX_WORKER_SHA256` e
+   `AICEBERG_JMX_PROBE_PROFILES_FILE` somente no ambiente do Agente.
+   Vincule o perfil à identidade completa do check, ao IP e às duas
+   portas RMI aprovadas. Para o ensaio em loopback, use o endereço IP
+   literal no endpoint e no perfil, com o mesmo IP no SAN do certificado
+   TLS da JVM. Valide o anúncio após o retorno do processo.
+4. Execute um check isolado no ativo existente, com JVM de teste e
+   papel JMX de leitura. Registre ID do check, horário e recibo final
+   no AIceberg com as seis métricas. Confirme que os checks existentes
+   continuam funcionando e pause o check de teste.
+5. Se o Agente não voltar saudável ou perder uma coleta existente,
+   pause o check de teste, restaure a configuração e a versão anterior
+   pelo fluxo de rollback do Agente e confira seu retorno. Restrinja
+   o restart ao processo do Agente, pelo supervisor identificado.
+   No HUB 70, confira uma única instância, usuário e diretório originais,
+   reconexão da mesma identidade e retomada dos checks existentes.
+
 A chave privada oficial fica fora do repositório e nunca deve ser copiada para pacote, agente, servidor web ou log. O build recebe apenas o caminho local por variável de ambiente:
 
 ```bash
@@ -892,7 +988,10 @@ go run ./cmd/update-signer verify \
 
 Publicar juntos os cinco compactados, `SHA256SUMS` e `UPDATE_SIGNATURES.json`. O backend só deve agendar pacotes cujo manifesto, SHA256 e assinatura estejam válidos. Novas instalações recebem a chave pública pelo instalador. Desde `0.8.48`, instalações existentes sem `agent.env` usam a chave pública oficial e a exigência de assinatura compiladas no binário; a chave privada nunca é distribuída.
 
-O build recusa saída já existente e não apaga pacotes anteriores. Usar o mesmo novo
+O build recusa saída já existente e não apaga pacotes anteriores. O destino
+final só aparece quando os compactados, os checksums e as assinaturas
+solicitadas estiverem prontos. Em caso de falha, o empacotador limpa sua
+área intermediária. Usar o mesmo novo
 diretório nos comandos de verificação de manifesto e SHA256 acima. Candidato0.8.58
 inclui readiness e scripts macOS; versão no código não implica publicação.
 
@@ -1056,6 +1155,13 @@ Rollback: restaurar o binário assinado anterior e reiniciar somente o serviço 
 ### Diagnóstico de fila HUB sem acesso local
 
 A partir de 0.8.55, `inspect_runtime_config` inclui `outbox_runtime`: quantidade/bytes, último ACK, rota e classe de erro, retenção do último lote e backoff. O snapshot é somente leitura e não contém erro bruto nem conteúdo de envelope. O comando continua no canal autenticado existente. Em fila cheia, o HUB responde503/Retry-After e o relay mantém seu lote. Não limpar ou reproduzir filas manualmente; conferir escoamento e novas métricas antes de declarar recuperação. Rollout inicial restrito ao HUB84/SADA; rollback para pacote assinado anterior preservando estado.
+
+A seção `agentless_outbox_runtime` da candidata registra os itens e bytes
+comprometidos no Bolt, os limites por contagem e bytes e a folga calculada
+pelo agente. Os bytes medem o conteúdo pendente da fila, independentemente
+do tamanho do arquivo em disco. O diagnóstico não dispara checks nem
+consome registros. Se a fila não estiver disponível, informa
+`available=false` sem apresentar contadores como zero.
 
 ### Capacidade de envio HUB —0.8.56
 
@@ -1470,7 +1576,11 @@ no Web para o contrato e a validação do histórico.
 ## OpenMetrics e Jolokia autenticados no HUB
 
 Configurar o arquivo privado referenciado por `AICEBERG_HTTP_PROBE_PROFILES_FILE`
-no HUB Linux/macOS e confirmar o pull com `http-probe-auth-v1`. Manter a
+no HUB Linux/macOS e confirmar o pull com `http-probe-auth-v1`. O anúncio
+exige arquivo regular, sem links simbólicos, aberto pelo usuário do serviço,
+com permissões restritas ao proprietário e tamanho de até 512 KiB.
+O HUB volta a anunciar na próxima consulta após a correção do arquivo.
+Os endpoints públicos continuam disponíveis sem esse perfil. Manter a
 URL HTTPS completa, escopo e referência iguais aos do job. Diagnosticar
 `http_credential_unavailable` por ausência ou escopo do perfil e
 `http_access_denied` por recusa do destino. Inspecionar o certificado e a

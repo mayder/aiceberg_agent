@@ -4,15 +4,20 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
 	"github.com/you/aiceberg_agent/internal/common/config"
 	local "github.com/you/aiceberg_agent/internal/data/local/agentless"
 	"github.com/you/aiceberg_agent/internal/data/remote"
 	"github.com/you/aiceberg_agent/internal/data/repositories"
 	"github.com/you/aiceberg_agent/internal/domain/entities"
-	"net/http"
-	"net/http/httptest"
-	"testing"
-	"time"
 )
 
 func TestAgentlessPriorityIsolatesPoisonWithoutLosingOrOvertakingFinal(t *testing.T) {
@@ -61,7 +66,7 @@ func TestAgentlessPriorityIsolatesPoisonWithoutLosingOrOvertakingFinal(t *testin
 	}
 }
 
-func TestAgentlessPriorityPreservesGlobalBackoffAmbiguousAckAndLegacy(t *testing.T) {
+func TestAgentlessPriorityPreservesGlobalBackoffAndUnconfirmedReceipts(t *testing.T) {
 	for _, scenario := range []string{"401", "429", "503", "timeout", "partial", "invalid", "empty", "no_dedupe"} {
 		t.Run(scenario, func(t *testing.T) {
 			calls := 0
@@ -86,9 +91,12 @@ func TestAgentlessPriorityPreservesGlobalBackoffAmbiguousAckAndLegacy(t *testing
 			}))
 			defer server.Close()
 			store := local.NewMemStore()
-			// No dedupe means a possibly partially accepted batch must never be split/replayed.
 			for i := 1; i <= 2; i++ {
-				_ = store.Push(entities.AgentlessObservation{ID: fmt.Sprint(i), CheckID: i})
+				observation := entities.AgentlessObservation{ID: fmt.Sprint(i), CheckID: i}
+				if scenario == "no_dedupe" && i == 1 {
+					observation.CheckID = 0
+				}
+				_ = store.Push(observation)
 			}
 			cfg := config.Config{APIBaseURL: server.URL, AgentlessFlushBatch: 2, AgentlessDeliveryPriority: true}
 			uc := NewAgentlessHub(cfg, testLogger{}, remote.NewAgentlessHubClient(cfg), repositories.NewAgentlessOutboxRepository(store), nil, nil)
@@ -136,7 +144,7 @@ func TestAgentlessPriorityAcknowledgesOnlyDurableSuccessAndRollbackRetainsBacklo
 }
 
 func TestAgentlessPriorityPartialAckReplaysOnlyWithStableDedupe(t *testing.T) {
-	accepted := map[string]bool{}
+	accepted := map[string]int{}
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
@@ -153,24 +161,122 @@ func TestAgentlessPriorityPartialAckReplaysOnlyWithStableDedupe(t *testing.T) {
 				failed++
 				continue
 			}
-			accepted[o.Key] = true
+			accepted[o.Key]++
 			saved++
 		}
 		fmt.Fprintf(w, `{"status":"ok","saved":%d,"failed":%d,"failure_class":"payload"}`, saved, failed)
 	}))
 	defer server.Close()
-	store := local.NewMemStore()
-	for i := 1; i <= 2; i++ {
-		_ = store.Push(entities.AgentlessObservation{ID: fmt.Sprint(i), CheckID: i, DedupeKey: fmt.Sprint(i)})
+	path := filepath.Join(t.TempDir(), "outbox.db")
+	store := openLocalHubLoadQueue(t, path)
+	legacy := entities.AgentlessObservation{ID: "legacy-pending", CheckID: 2}
+	for _, observation := range []entities.AgentlessObservation{
+		{ID: "rejected-current", CheckID: 1, DedupeKey: "rejected-current"},
+		legacy,
+		{ID: "accepted-current", CheckID: 3, DedupeKey: "accepted-current"},
+	} {
+		if err := store.Push(observation); err != nil {
+			t.Fatal(err)
+		}
 	}
-	cfg := config.Config{APIBaseURL: server.URL, AgentlessFlushBatch: 2, AgentlessDeliveryPriority: true}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store = openLocalHubLoadQueue(t, path)
+	cfg := config.Config{APIBaseURL: server.URL, AgentlessFlushBatch: 3, AgentlessDeliveryPriority: true}
 	uc := NewAgentlessHub(cfg, testLogger{}, remote.NewAgentlessHubClient(cfg), repositories.NewAgentlessOutboxRepository(store), nil, nil)
 	if err := uc.Flush(context.Background()); err == nil {
 		t.Fatal("partial failure not reported")
 	}
-	count, _ := store.Len()
-	if count != 1 || len(accepted) != 1 || !accepted["2"] || calls > 8 {
-		t.Fatalf("unsafe partial ACK remaining=%d accepted=%v calls=%d", count, accepted, calls)
+	pending, err := store.Peek(3)
+	if err != nil || len(pending) != 1 || pending[0].ID != "rejected-current" ||
+		len(accepted) != 2 || accepted[legacy.DeliveryDedupeKey()] < 2 || accepted["accepted-current"] < 2 || calls > 8 {
+		t.Fatalf("unsafe partial ACK remaining=%d accepted=%v calls=%d: %v", len(pending), accepted, calls, err)
+	}
+}
+
+func TestAgentlessPriorityCarriesHTTPSizeLimitIntoNextFlush(t *testing.T) {
+	const total = 512
+	var attempts, acknowledged atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts.Add(1)
+		var batch struct {
+			Observations []struct {
+				Key string `json:"dedupe_key"`
+			} `json:"observations"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&batch); err != nil || len(batch.Observations) == 0 {
+			t.Error("invalid observation frame")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if len(batch.Observations) > 1 {
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+			return
+		}
+		if batch.Observations[0].Key == "" {
+			t.Error("retried observation lost its key")
+		}
+		acknowledged.Add(1)
+		fmt.Fprint(w, `{"status":"ok","saved":1}`)
+	}))
+	t.Cleanup(server.Close)
+	store := local.NewMemStore()
+	for id := 1; id <= total; id++ {
+		if err := store.Push(entities.AgentlessObservation{ID: fmt.Sprint(id), CheckID: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := config.Config{APIBaseURL: server.URL, AgentlessFlushBatch: total, AgentlessDeliveryPriority: true}
+	hub := NewAgentlessHub(cfg, testLogger{}, remote.NewAgentlessHubClient(cfg), repositories.NewAgentlessOutboxRepository(store), nil, nil)
+	if err := hub.Flush(t.Context()); err == nil || attempts.Load() != agentlessFlushBatches || acknowledged.Load() != 0 {
+		t.Fatalf("first flush must exhaust the split budget: attempts=%d ACK=%d err=%v", attempts.Load(), acknowledged.Load(), err)
+	}
+	_ = hub.Flush(t.Context())
+	pending, _ := store.Len()
+	if acked := int(acknowledged.Load()); acked == 0 || pending != total-acked || attempts.Load() > 2*agentlessFlushBatches {
+		t.Fatalf("second flush did not resume with a smaller batch: remaining=%d ACK=%d attempts=%d", pending, acked, attempts.Load())
+	}
+}
+
+func TestAgentlessPriorityAppliesReducedLimitToPendingSplits(t *testing.T) {
+	const total = 10
+	var mu sync.Mutex
+	var requested []int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var batch struct {
+			Observations []json.RawMessage `json:"observations"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&batch); err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		size := len(batch.Observations)
+		mu.Lock()
+		requested = append(requested, size)
+		mu.Unlock()
+		if size > 2 {
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+			return
+		}
+		fmt.Fprintf(w, `{"status":"ok","saved":%d}`, size)
+	}))
+	t.Cleanup(server.Close)
+	queue := local.NewMemStore()
+	for id := 1; id <= total; id++ {
+		if err := queue.Push(entities.AgentlessObservation{ID: fmt.Sprint(id), CheckID: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := config.Config{APIBaseURL: server.URL, AgentlessFlushBatch: 8, AgentlessDeliveryPriority: true}
+	hub := NewAgentlessHub(cfg, testLogger{}, remote.NewAgentlessHubClient(cfg), repositories.NewAgentlessOutboxRepository(queue), nil, nil)
+	_ = hub.Flush(t.Context())
+	mu.Lock()
+	defer mu.Unlock()
+	want := []int{8, 4, 2, 2, 2, 2, 2}
+	if pending, _ := queue.Len(); pending != 0 || !slices.Equal(requested, want) {
+		t.Fatalf("requests=%v want=%v pending=%d", requested, want, pending)
 	}
 }
 

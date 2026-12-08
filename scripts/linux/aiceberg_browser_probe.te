@@ -1,0 +1,122 @@
+module aiceberg_browser_probe 1.0;
+
+require {
+    attribute domain;
+    attribute exec_type;
+    attribute file_type;
+    role system_r;
+    type init_t, unconfined_service_t, bin_t, cert_t, etc_t, fonts_t, ld_so_t, lib_t;
+    type var_t, var_run_t, var_lib_t, proc_t, sysfs_t, tmpfs_t, devpts_t, fs_t;
+    type null_device_t, urandom_device_t, node_t, http_port_t, unreserved_port_t;
+    class process { transition siginh rlimitinh noatsecure fork getattr sigchld sigkill sigstop signal setsched ptrace setcap setrlimit };
+    class cap_userns { sys_admin sys_chroot sys_ptrace };
+    class fd use;
+    class filesystem { associate getattr };
+    class dir { search getattr open read write add_name remove_name create rmdir setattr mounton };
+    class file { getattr open read write create unlink rename setattr map lock append execute execute_no_trans entrypoint ioctl link };
+    class lnk_file { getattr read create unlink rename };
+    class chr_file { getattr open read write ioctl };
+    class fifo_file { getattr open read write create };
+    class sock_file { getattr write create unlink setattr };
+    class unix_stream_socket { create bind connect connectto accept listen getattr getopt setopt read write shutdown };
+    class unix_dgram_socket { create connect getattr getopt setopt read write sendto };
+    class tcp_socket { create bind listen accept connect getattr getopt setopt read write shutdown name_bind name_connect node_bind };
+    class netlink_route_socket { create bind getattr getopt setopt read write nlmsg_read };
+}
+
+type aiceberg_browser_probe_t, domain;
+type aiceberg_browser_chromium_t, domain;
+type aiceberg_browser_probe_exec_t, exec_type, file_type;
+type aiceberg_browser_probe_chromium_t, exec_type, file_type;
+type aiceberg_browser_probe_run_t, file_type;
+type aiceberg_browser_probe_recipe_t, file_type;
+type aiceberg_browser_probe_profile_t, file_type;
+type aiceberg_browser_probe_shm_t, file_type;
+role system_r types { aiceberg_browser_probe_t aiceberg_browser_chromium_t };
+
+type_transition init_t aiceberg_browser_probe_exec_t:process aiceberg_browser_probe_t;
+type_transition init_t var_run_t:dir aiceberg_browser_probe_run_t "aiceberg-browser-probe";
+allow init_t aiceberg_browser_probe_exec_t:file { getattr open read map execute };
+allow init_t aiceberg_browser_probe_t:process { transition siginh rlimitinh noatsecure getattr sigkill sigstop signal };
+allow init_t { aiceberg_browser_probe_recipe_t aiceberg_browser_probe_run_t }:dir mounton;
+allow init_t aiceberg_browser_probe_run_t:dir { getattr search open read write add_name remove_name create rmdir setattr };
+allow init_t aiceberg_browser_probe_run_t:{ file lnk_file sock_file } { getattr unlink };
+allow aiceberg_browser_probe_t aiceberg_browser_probe_exec_t:file { getattr open read map execute entrypoint };
+allow aiceberg_browser_probe_t init_t:fd use;
+allow aiceberg_browser_probe_t init_t:process sigchld;
+
+allow aiceberg_browser_probe_t { var_run_t proc_t sysfs_t tmpfs_t devpts_t }:dir { search getattr };
+# The recipe reader opens each ancestor without following symbolic links.
+allow aiceberg_browser_probe_t { var_t var_lib_t }:dir { search getattr open read };
+allow aiceberg_browser_probe_t { proc_t sysfs_t }:file { getattr open read };
+allow aiceberg_browser_probe_t { bin_t etc_t fonts_t cert_t lib_t ld_so_t aiceberg_browser_probe_chromium_t }:dir { search getattr open read };
+allow aiceberg_browser_probe_t { etc_t fonts_t cert_t lib_t ld_so_t aiceberg_browser_probe_chromium_t }:lnk_file { getattr read };
+allow aiceberg_browser_probe_t { etc_t fonts_t cert_t }:file { getattr open read map };
+allow aiceberg_browser_probe_t { lib_t ld_so_t aiceberg_browser_probe_chromium_t }:file { getattr open read map execute };
+allow aiceberg_browser_probe_t null_device_t:chr_file { getattr open read write ioctl };
+allow aiceberg_browser_probe_t urandom_device_t:chr_file { getattr open read };
+
+allow aiceberg_browser_probe_t aiceberg_browser_probe_recipe_t:dir { getattr search open read };
+allow aiceberg_browser_probe_t aiceberg_browser_probe_recipe_t:file { getattr open read };
+allow aiceberg_browser_probe_t aiceberg_browser_probe_run_t:dir { getattr search open read write add_name remove_name create rmdir setattr };
+allow aiceberg_browser_probe_t aiceberg_browser_probe_run_t:file { getattr open read write create unlink rename setattr map lock append };
+allow aiceberg_browser_probe_t aiceberg_browser_probe_run_t:lnk_file { getattr read create unlink rename };
+allow aiceberg_browser_probe_t aiceberg_browser_probe_run_t:sock_file { getattr write create unlink setattr };
+allow unconfined_service_t aiceberg_browser_probe_run_t:dir search;
+allow unconfined_service_t aiceberg_browser_probe_run_t:sock_file write;
+allow unconfined_service_t aiceberg_browser_probe_t:unix_stream_socket connectto;
+
+allow aiceberg_browser_probe_t self:process { fork getattr sigchld sigkill sigstop signal };
+allow aiceberg_browser_probe_t self:file { getattr open read write map };
+allow aiceberg_browser_probe_t self:fifo_file { getattr open read write create };
+allow aiceberg_browser_probe_t self:unix_stream_socket { create bind connect connectto accept listen getattr getopt setopt read write shutdown };
+allow aiceberg_browser_probe_t self:unix_dgram_socket { create connect getattr getopt setopt read write sendto };
+allow aiceberg_browser_probe_t self:tcp_socket { create bind listen accept connect getattr getopt setopt read write shutdown };
+allow aiceberg_browser_probe_t node_t:tcp_socket node_bind;
+# HTTPS is IP-restricted by systemd. Unreserved ports are used by the
+# deny proxy and Chrome DevTools on loopback.
+allow aiceberg_browser_probe_t http_port_t:tcp_socket name_connect;
+allow aiceberg_browser_probe_t unreserved_port_t:tcp_socket { name_bind name_connect };
+
+# The browser's sandbox can inspect its own children. It cannot trace the runner.
+type_transition aiceberg_browser_probe_t aiceberg_browser_probe_chromium_t:process aiceberg_browser_chromium_t;
+allow aiceberg_browser_probe_t aiceberg_browser_chromium_t:process { transition siginh rlimitinh noatsecure getattr sigkill sigstop signal };
+allow aiceberg_browser_chromium_t aiceberg_browser_probe_t:process sigchld;
+allow aiceberg_browser_chromium_t aiceberg_browser_probe_t:fd use;
+allow aiceberg_browser_chromium_t aiceberg_browser_probe_t:fifo_file { getattr read write };
+allow aiceberg_browser_chromium_t init_t:fd use;
+allow aiceberg_browser_chromium_t self:cap_userns { sys_admin sys_chroot sys_ptrace };
+allow aiceberg_browser_chromium_t self:process { fork getattr sigchld sigkill sigstop signal setsched ptrace setcap setrlimit };
+
+allow aiceberg_browser_chromium_t aiceberg_browser_probe_chromium_t:file { open read getattr map execute entrypoint execute_no_trans };
+allow aiceberg_browser_chromium_t { var_run_t aiceberg_browser_probe_run_t tmpfs_t devpts_t }:dir { getattr search };
+allow aiceberg_browser_chromium_t { proc_t sysfs_t etc_t fonts_t cert_t lib_t ld_so_t aiceberg_browser_probe_chromium_t }:dir { getattr search open read };
+allow aiceberg_browser_chromium_t { proc_t sysfs_t etc_t fonts_t cert_t }:file { getattr open read map };
+allow aiceberg_browser_chromium_t { etc_t fonts_t cert_t lib_t ld_so_t aiceberg_browser_probe_chromium_t }:lnk_file { getattr read };
+allow aiceberg_browser_chromium_t { lib_t ld_so_t }:file { getattr open read map execute };
+allow aiceberg_browser_chromium_t null_device_t:chr_file { getattr open read write ioctl };
+allow aiceberg_browser_chromium_t urandom_device_t:chr_file { getattr open read };
+allow aiceberg_browser_chromium_t { fs_t tmpfs_t }:filesystem getattr;
+allow aiceberg_browser_chromium_t aiceberg_browser_probe_run_t:dir { open read };
+allow aiceberg_browser_chromium_t sysfs_t:lnk_file { getattr read };
+
+# The runner creates job profiles under /run and removes them after Chromium exits.
+type_transition aiceberg_browser_probe_t aiceberg_browser_probe_run_t:dir aiceberg_browser_probe_profile_t;
+allow { aiceberg_browser_probe_t aiceberg_browser_chromium_t } aiceberg_browser_probe_profile_t:dir { search getattr open read write add_name remove_name create rmdir setattr };
+allow { aiceberg_browser_probe_t aiceberg_browser_chromium_t } aiceberg_browser_probe_profile_t:file { getattr open read write create unlink rename setattr map lock append };
+allow { aiceberg_browser_probe_t aiceberg_browser_chromium_t } aiceberg_browser_probe_profile_t:lnk_file { getattr read create unlink rename };
+allow { aiceberg_browser_probe_t aiceberg_browser_chromium_t } aiceberg_browser_probe_profile_t:sock_file { getattr write create unlink setattr };
+allow aiceberg_browser_chromium_t aiceberg_browser_probe_profile_t:file { ioctl link };
+allowxperm aiceberg_browser_chromium_t aiceberg_browser_probe_profile_t:file ioctl 0xf50c;
+
+type_transition aiceberg_browser_chromium_t tmpfs_t:file aiceberg_browser_probe_shm_t;
+allow aiceberg_browser_probe_shm_t tmpfs_t:filesystem associate;
+allow aiceberg_browser_chromium_t aiceberg_browser_probe_shm_t:file { create getattr open read write map setattr unlink lock };
+
+# Chromium binds DevTools on loopback. Only the runner initiates TCP connections.
+allow aiceberg_browser_chromium_t self:unix_stream_socket { create bind connect connectto accept listen getattr getopt setopt read write shutdown };
+allow aiceberg_browser_chromium_t self:unix_dgram_socket { create connect getattr getopt setopt read write sendto };
+allow aiceberg_browser_chromium_t self:tcp_socket { create bind listen accept getattr getopt setopt read write shutdown };
+allow aiceberg_browser_chromium_t node_t:tcp_socket node_bind;
+allow aiceberg_browser_chromium_t unreserved_port_t:tcp_socket name_bind;
+allow aiceberg_browser_chromium_t self:netlink_route_socket { create bind getattr getopt setopt read write nlmsg_read };

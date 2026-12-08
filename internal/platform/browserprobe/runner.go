@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/x509"
 	"errors"
+	"log/slog"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -23,6 +24,19 @@ func Run(ctx context.Context, chromePath string, configured Journey) Receipt {
 }
 
 func run(ctx context.Context, chromePath string, configured Journey, roots *x509.CertPool) Receipt {
+	return runConfigured(ctx, chromePath, configured, roots, launchSettings{jitless: jitlessRequested()})
+}
+
+type launchSettings struct {
+	profileRoot string
+	jitless     bool
+}
+
+func jitlessRequested() bool {
+	return os.Getenv("AICEBERG_BROWSER_JITLESS") == "1"
+}
+
+func runConfigured(ctx context.Context, chromePath string, configured Journey, roots *x509.CertPool, settings launchSettings) Receipt {
 	started := time.Now()
 	receipt := Receipt{Contract: Contract, Scope: configured.scope()}
 	journey, err := validate(configured)
@@ -36,7 +50,7 @@ func run(ctx context.Context, chromePath string, configured Journey, roots *x509
 	}
 	ctx, stop := context.WithTimeout(ctx, time.Duration(journey.BudgetMS)*time.Millisecond)
 	defer stop()
-	receipt.Completed, receipt.Outcome = execute(ctx, chromePath, journey, roots)
+	receipt.Completed, receipt.Outcome = execute(ctx, chromePath, journey, roots, settings)
 	receipt.ElapsedMS = time.Since(started).Milliseconds()
 	if errors.Is(ctx.Err(), context.Canceled) {
 		receipt.Outcome = "cancelled"
@@ -55,8 +69,8 @@ func browserSupported(path string) bool {
 	return err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0
 }
 
-func execute(ctx context.Context, chromePath string, journey validatedJourney, roots *x509.CertPool) (int, string) {
-	profile, err := os.MkdirTemp("", "aiceberg-browser-probe-")
+func execute(ctx context.Context, chromePath string, journey validatedJourney, roots *x509.CertPool, settings launchSettings) (int, string) {
+	profile, err := os.MkdirTemp(settings.profileRoot, "ab-")
 	if err != nil {
 		return 0, "runner_unavailable"
 	}
@@ -67,7 +81,7 @@ func execute(ctx context.Context, chromePath string, journey validatedJourney, r
 	}
 	defer closeProxy()
 
-	allocator, stopAllocator := chromedp.NewExecAllocator(ctx, browserOptions(chromePath, profile, denyProxy)...)
+	allocator, stopAllocator := chromedp.NewExecAllocator(ctx, browserOptions(chromePath, profile, denyProxy, settings.jitless)...)
 	defer stopAllocator()
 	tab, stopTab := chromedp.NewContext(allocator, chromedp.WithErrorf(func(string, ...any) {}))
 	defer stopTab()
@@ -76,12 +90,19 @@ func execute(ctx context.Context, chromePath string, journey validatedJourney, r
 
 	gate, closeTransport := newRequestGate(journey, roots)
 	defer closeTransport()
+	defer func() {
+		if gate.originPermissionDenied.Load() {
+			slog.Warn("browser runner origin connection denied by host", "check_id", journey.CheckID)
+		}
+	}()
 	detach, err := gate.attach(operation, stopOperation)
 	if err != nil {
 		return 0, "runner_unavailable"
 	}
 	defer detach()
-	if err := chromedp.Do(operation, chromedp.Func(configureBrowser)); err != nil {
+	if err := chromedp.Do(operation, chromedp.Func(func(ctx context.Context, target *chromedp.Target) error {
+		return configureBrowser(ctx, target, settings.jitless)
+	})); err != nil {
 		return 0, "runner_unavailable"
 	}
 	for index, step := range journey.Steps {
@@ -96,11 +117,14 @@ func execute(ctx context.Context, chromePath string, journey validatedJourney, r
 	return len(journey.Steps), "ok"
 }
 
-func configureBrowser(ctx context.Context, target *chromedp.Target) error {
+func configureBrowser(ctx context.Context, target *chromedp.Target, jitless bool) error {
 	browserSession := chromedp.FromContext(ctx).Browser
 	commandLine, err := cdp.Call(ctx, browserSession, browser.GetBrowserCommandLine, cdp.Empty{})
 	if err != nil || !allowsBrowserSandbox(commandLine.Arguments) {
 		return errors.New("browser_sandbox_unavailable")
+	}
+	if jitless && !usesOnlyJITlessJavaScriptFlags(commandLine.Arguments) {
+		return errors.New("browser_jitless_unavailable")
 	}
 	if _, err := cdp.Call(ctx, browserSession, browser.SetDownloadBehavior, browser.SetDownloadBehaviorParams{
 		Behavior: browser.SetDownloadBehaviorBehaviorDeny,

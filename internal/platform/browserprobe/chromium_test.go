@@ -21,7 +21,11 @@ import (
 )
 
 func TestBrowserSandboxRejectsUnsafeEffectiveArguments(t *testing.T) {
-	for _, flag := range []string{"--no-sandbox", "--no-sandbox=false", "--disable-seccomp-filter-sandbox", "--single-process"} {
+	for _, flag := range []string{
+		"--no-sandbox", "--no-sandbox=false", "-no-sandbox", "--disable-seccomp-filter-sandbox",
+		"--disable-namespace-sandbox", "--disable-setuid-sandbox", "--no-zygote-sandbox",
+		"--disable-gpu-sandbox", "--allow-sandbox-debugging", "--single-process",
+	} {
 		if allowsBrowserSandbox([]string{"/fixture/chromium", "--headless", flag}) {
 			t.Fatalf("effective arguments bypassed the sandbox check: %s", flag)
 		}
@@ -44,6 +48,27 @@ func TestChromiumRejectsWrapperThatDisablesSandboxBeforeLoadingPage(t *testing.T
 	receipt := Run(context.Background(), wrapper, testRecipe(app.URL))
 	if receipt.Outcome != "runner_unavailable" || receipt.Completed != 0 || requests.Load() != 0 {
 		t.Fatalf("an unsandboxed browser reached the fixture: receipt=%+v requests=%d", receipt, requests.Load())
+	}
+}
+
+func TestChromiumRejectsConflictingJavaScriptArgumentsBeforeLoadingPage(t *testing.T) {
+	path := chromiumFixture(t)
+	var requests atomic.Int64
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		fmt.Fprint(w, `<output data-testid="state">Ready</output>`)
+	}))
+	defer app.Close()
+	wrapper := filepath.Join(t.TempDir(), "chromium-fixture")
+	quotedPath := "'" + strings.ReplaceAll(path, "'", "'\\''") + "'"
+	if err := os.WriteFile(wrapper, []byte("#!/bin/sh\nexec "+quotedPath+" \"$@\" --js-flags=--stack-trace-limit=20\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	recipe := testRecipe(app.URL)
+	recipe.Steps = []Step{recipe.Steps[0], {Action: "expect_text", TestID: "state", Text: "Ready"}}
+	receipt := runConfigured(context.Background(), wrapper, recipe, nil, launchSettings{jitless: true})
+	if receipt.Outcome != "runner_unavailable" || receipt.Completed != 0 || requests.Load() != 0 {
+		t.Fatalf("conflicting JavaScript arguments reached the fixture: receipt=%+v requests=%d", receipt, requests.Load())
 	}
 }
 
@@ -143,6 +168,52 @@ func TestChromiumCancelsAnActiveRequest(t *testing.T) {
 	}
 	<-started
 	<-stopped
+}
+
+func TestChromiumJourneyLoadsBoundedStaticBundles(t *testing.T) {
+	chromium := chromiumFixture(t)
+	script := "document.querySelector('button').onclick=()=>document.querySelector('output').textContent='Reading updated';"
+	comment := "/*" + strings.Repeat("b", 1700000) + "*/"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/bundle", "/oversized":
+			w.Header().Set("Content-Type", "text/html")
+			source := "/app.js"
+			if r.URL.Path == "/oversized" {
+				source = "/oversized.js"
+			}
+			fmt.Fprintf(w, `<!doctype html><link rel="stylesheet" href="/app.css"><button data-testid="refresh">Refresh</button>
+<output data-testid="state">Waiting</output><script src="%s"></script>`, source)
+		case "/app.js":
+			w.Header().Set("Content-Type", "application/javascript")
+			fmt.Fprint(w, comment, script)
+		case "/app.css":
+			w.Header().Set("Content-Type", "text/css")
+			fmt.Fprint(w, comment)
+		case "/oversized.js":
+			w.Header().Set("Content-Type", "application/javascript")
+			fmt.Fprint(w, comment, comment, script)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	for _, scenario := range []struct {
+		path, outcome string
+		completed     int
+	}{
+		{"/bundle", "ok", 3},
+		{"/oversized", "resource_limit", 0},
+	} {
+		t.Run(scenario.path, func(t *testing.T) {
+			recipe := testRecipe(server.URL)
+			recipe.Steps[0].Path = scenario.path
+			result := Run(t.Context(), chromium, recipe)
+			if result.Outcome != scenario.outcome || result.Completed != scenario.completed {
+				t.Fatalf("unexpected static bundle result: %+v", result)
+			}
+		})
+	}
 }
 
 func TestChromiumJourneyRequiresTrustedCertificateForApprovedOrigin(t *testing.T) {

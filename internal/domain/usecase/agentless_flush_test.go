@@ -22,7 +22,7 @@ func TestAgentlessFlushDrainsBoundedBatchesAndPreservesUnsentData(t *testing.T) 
 				calls++
 				w.WriteHeader(status)
 				if status == http.StatusOK {
-					fmt.Fprint(w, `{"status":"ok"}`)
+					fmt.Fprint(w, `{"status":"ok","saved":2}`)
 				}
 			}))
 			defer server.Close()

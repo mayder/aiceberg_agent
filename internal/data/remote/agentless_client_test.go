@@ -155,7 +155,7 @@ func TestAgentlessHubClientSendObservationsIncludesSegmentMeta(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
 			t.Fatalf("decode payload: %v", err)
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok"})
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok", "saved": 1})
 	}))
 	defer srv.Close()
 
@@ -267,7 +267,7 @@ func TestAgentlessHubClientSendObservationsSerializaPerfilProprietario(t *testin
 		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
 			t.Fatalf("decode payload: %v", err)
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok"})
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": "ok", "saved": 1})
 	}))
 	defer srv.Close()
 

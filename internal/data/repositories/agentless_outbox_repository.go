@@ -40,12 +40,12 @@ func (r *agentlessOutboxRepo) HasPending(ids []string) (bool, error) {
 	return r.store.HasPending(ids)
 }
 
-func (r *agentlessOutboxRepo) AdmissionState() (int, int64, error) {
+func (r *agentlessOutboxRepo) AdmissionState() (ports.AgentlessOutboxUsage, error) {
 	if admission, ok := r.store.(ports.AgentlessOutboxAdmission); ok {
 		return admission.AdmissionState()
 	}
-	items, _ := r.store.Len()
-	return items, math.MaxInt64, nil
+	items, used := r.store.Len()
+	return ports.AgentlessOutboxUsage{Items: items, Bytes: used, MaxNewItems: math.MaxInt64}, nil
 }
 
 func (r *agentlessOutboxRepo) ReadDeliveryBatch(n int, ordinal uint64, excluded map[string]bool) ([]entities.AgentlessObservation, error) {

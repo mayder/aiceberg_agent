@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
+	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,12 +17,15 @@ import (
 
 	"github.com/you/aiceberg_agent/internal/common/config"
 	"github.com/you/aiceberg_agent/internal/common/httpx"
+	"github.com/you/aiceberg_agent/internal/data/local/safefile"
+	"github.com/you/aiceberg_agent/internal/domain/browserjourney"
 	"github.com/you/aiceberg_agent/internal/domain/entities"
 )
 
 type AgentlessHubClient struct {
-	cfg config.Config
-	cl  *http.Client
+	cfg     config.Config
+	cl      *http.Client
+	jmxJava jmxJavaReadiness
 }
 
 type AgentlessFetchOptions struct {
@@ -68,32 +73,32 @@ func (c *AgentlessHubClient) FetchJobsWithOptions(ctx context.Context, limit int
 	params.Set("limit", strconv.Itoa(limit))
 	params.Set("probe_capability", "openmetrics-v1")
 	params.Set("jolokia_capability", "jolokia-v1")
-	if config.AgentlessHTTPProbeProfilesFile() != "" {
+	if safefile.CheckPrivate(config.AgentlessHTTPProbeProfilesFile(), config.MaxHTTPProbeProfileBytes) == nil {
 		params.Set("http_probe_auth_capability", "http-probe-auth-v1")
 	}
 
-	if config.AgentlessPostgresProfilesFile() != "" {
+	if safefile.CheckPrivateCredential(config.AgentlessPostgresProfilesFile(), config.MaxSQLProbeProfileBytes) == nil {
 		params.Set("postgresql_capability", "postgresql-v1")
 	}
-	if binary, file := config.AgentlessIPMISettings(); binary != "" && file != "" {
+	if ipmiProbeReady() {
 		params.Set("ipmi_capability", "ipmi-v1")
 	}
-	if _, ok := config.AgentlessJMXSettings(); ok {
+	if c.jmxProbeReady(ctx) {
 		params.Set("jmx_probe_capability", "jmx-probe-v1")
 	}
-	if config.AgentlessBrowserRunnerSocket() != "" {
+	if browserRunnerAvailable(ctx) {
 		params.Set("browser_probe_capability", "browser-probe-v1")
 	}
-	if config.AgentlessTelnetTargetsFile() != "" {
+	if safefile.CheckPrivate(config.AgentlessTelnetTargetsFile(), config.MaxTelnetTargetsBytes) == nil {
 		params.Set("telnet_probe_capability", "telnet-probe-v1")
 	}
-	if config.AgentlessMySQLProfilesFile() != "" {
+	if safefile.CheckPrivateCredential(config.AgentlessMySQLProfilesFile(), config.MaxSQLProbeProfileBytes) == nil {
 		params.Set("mysql_probe_capability", "mysql-probe-v1")
 	}
-	if config.AgentlessSSHProfilesFile() != "" {
+	if safefile.CheckPrivate(config.AgentlessSSHProfilesFile(), config.MaxSSHProfileBytes) == nil {
 		params.Set("ssh_capability", "ssh-probe-v1")
 	}
-	if config.AgentlessVCenterProfilesFile() != "" {
+	if safefile.CheckPrivate(config.AgentlessVCenterProfilesFile(), config.MaxVCenterProfileBytes) == nil {
 		params.Set("vcenter_capability", "vcenter-v1")
 	}
 	if lock {
@@ -159,6 +164,45 @@ func (c *AgentlessHubClient) FetchJobsWithOptions(ctx context.Context, limit int
 		}
 	}
 	return out.Jobs, nil
+}
+
+func ipmiProbeReady() bool {
+	binary, file := config.AgentlessIPMISettings()
+	if binary == "" || safefile.CheckPrivate(file, config.MaxIPMIProfileBytes) != nil {
+		return false
+	}
+	_, err := exec.LookPath(binary)
+	return err == nil
+}
+
+func browserRunnerAvailable(ctx context.Context) bool {
+	socket := config.AgentlessBrowserRunnerSocket()
+	if socket == "" {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
+	defer cancel()
+	dialer := net.Dialer{}
+	client := &http.Client{
+		Transport: &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return dialer.DialContext(ctx, "unix", socket)
+			},
+			DisableKeepAlives: true, MaxResponseHeaderBytes: browserjourney.MaxWire,
+		},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	// An empty request tests the existing route without starting a journey.
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://browser-runner"+browserjourney.RunPath, http.NoBody)
+	if err != nil {
+		return false
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	defer res.Body.Close()
+	return res.StatusCode == http.StatusBadRequest && res.ContentLength == 0
 }
 
 func joinPositiveInts(values []int) string {
@@ -234,29 +278,34 @@ func (c *AgentlessHubClient) SendObservations(ctx context.Context, list []entiti
 	url := c.cfg.APIEndpoint("/v1/hub-agentless/observations")
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(raw))
 	if err != nil {
-		return err
+		return &AgentlessDeliveryError{cause: err}
 	}
 	req.Header.Set("Content-Type", "application/json")
 	c.setAgentHeaders(req)
 	resp, err := c.cl.Do(req)
 	if err != nil {
-		return err
+		return &AgentlessDeliveryError{cause: err}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
 		return &AgentlessDeliveryError{HTTPStatus: resp.StatusCode, PayloadRejected: resp.StatusCode == 400 || resp.StatusCode == 413 || resp.StatusCode == 422}
 	}
+	return confirmAgentlessDelivery(resp.Body, len(list))
+}
+
+func confirmAgentlessDelivery(body io.Reader, expected int) error {
+	limited := &io.LimitedReader{R: body, N: (1 << 20) + 1}
+	decoder := json.NewDecoder(limited)
 	var ack struct {
 		Status       string `json:"status"`
 		Saved        *int   `json:"saved"`
 		Failed       int    `json:"failed"`
 		FailureClass string `json:"failure_class"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&ack); err != nil {
-		// A successful HTTP response with an unreadable acknowledgement leaves delivery unconfirmed.
+	if decoder.Decode(&ack) != nil || decoder.Decode(new(any)) != io.EOF || limited.N == 0 {
 		return &AgentlessDeliveryError{}
 	}
-	if ack.Status != "ok" || ack.Failed != 0 || (ack.Saved != nil && *ack.Saved != len(list)) {
+	if ack.Status != "ok" || ack.Failed != 0 || ack.Saved == nil || *ack.Saved != expected {
 		return &AgentlessDeliveryError{PayloadRejected: ack.Failed > 0 && ack.FailureClass == "payload"}
 	}
 	return nil

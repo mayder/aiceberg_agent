@@ -19,7 +19,7 @@ import (
 
 func TestPostgresProfileRequiresPrivateFileAndExactOwnerAndEndpoint(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("private PostgreSQL profiles are provisioned on Unix-like hosts")
+		t.Skip("this fixture uses Unix mode bits; Windows ACLs are covered in safefile")
 	}
 	job := postgresTestJob(5432)
 	profile := postgresProfile{Reference: "postgres_profile:50", ClientID: 3, AssetID: 52, CheckID: 72, EndpointID: 17,

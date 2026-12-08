@@ -1,0 +1,5 @@
+/usr/local/bin/aiceberg-browser-probe -- system_u:object_r:aiceberg_browser_probe_exec_t:s0
+/opt/aiceberg-browser(/.*)?              system_u:object_r:aiceberg_browser_probe_chromium_t:s0
+/run/aiceberg-browser-probe(/.*)?        system_u:object_r:aiceberg_browser_probe_run_t:s0
+/var/run/aiceberg-browser-probe(/.*)?    system_u:object_r:aiceberg_browser_probe_run_t:s0
+/var/lib/aiceberg-browser-probe(/.*)?    system_u:object_r:aiceberg_browser_probe_recipe_t:s0

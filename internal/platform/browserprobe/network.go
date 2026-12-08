@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/url"
@@ -21,16 +23,18 @@ import (
 const (
 	maxRequests     = 64
 	maxResponseBody = 1 << 20
+	maxStaticBundle = 2 << 20
 	maxTotalBodies  = 8 << 20
 	fetchWorkers    = 4
 )
 
 type requestGate struct {
-	recipe     validatedJourney
-	client     *http.Client
-	requests   atomic.Int64
-	totalBytes atomic.Int64
-	exceeded   atomic.Bool
+	recipe                 validatedJourney
+	client                 *http.Client
+	requests               atomic.Int64
+	totalBytes             atomic.Int64
+	exceeded               atomic.Bool
+	originPermissionDenied atomic.Bool
 }
 
 func newRequestGate(journey validatedJourney, roots *x509.CertPool) (*requestGate, func()) {
@@ -120,14 +124,31 @@ func (gate *requestGate) response(ctx context.Context, event *fetch.EventRequest
 	request.Header.Set("User-Agent", "AIceberg-browser-probe/1")
 	response, err := gate.client.Do(request)
 	if err != nil {
+		var operation *net.OpError
+		if errors.As(err, &operation) && operation.Op == "dial" && errors.Is(operation, fs.ErrPermission) {
+			gate.originPermissionDenied.Store(true)
+		}
 		return blank, false
 	}
 	defer response.Body.Close()
 	if !gate.allowedResponse(response) {
 		return blank, false
 	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBody+1))
-	if len(body) > maxResponseBody || gate.totalBytes.Add(int64(len(body))) > maxTotalBodies {
+	return gate.readResponseBody(event, response)
+}
+
+func (gate *requestGate) readResponseBody(event *fetch.EventRequestPaused, response *http.Response) (fetch.FulfillRequestParams, bool) {
+	blank := fetch.FulfillRequestParams{}
+	limit := int64(maxResponseBody)
+	if event.ResourceType == network.ResourceTypeScript || event.ResourceType == network.ResourceTypeStylesheet {
+		limit = maxStaticBundle
+	}
+	if event.Request.Method != http.MethodHead && response.ContentLength > limit {
+		gate.exceeded.Store(true)
+		return blank, false
+	}
+	body, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
+	if int64(len(body)) > limit || gate.totalBytes.Add(int64(len(body))) > maxTotalBodies {
 		gate.exceeded.Store(true)
 		return blank, false
 	}

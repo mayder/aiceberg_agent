@@ -7,6 +7,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/you/aiceberg_agent/internal/common/config"
 	"github.com/you/aiceberg_agent/internal/data/local/safefile"
 	"github.com/you/aiceberg_agent/internal/domain/entities"
 	"github.com/you/aiceberg_agent/internal/domain/monitoring"
@@ -35,7 +36,7 @@ func loadPostgresProfile(path string, job entities.AgentlessJob, selection monit
 		job.ProbePolicy == nil || job.ProbePolicy.CredentialRef != selection.CredentialRef {
 		return postgresProfile{}, errPostgresCredential
 	}
-	raw, err := safefile.ReadPrivate(path, 512<<10)
+	raw, err := safefile.ReadPrivateCredential(path, config.MaxSQLProbeProfileBytes)
 	if err != nil {
 		return postgresProfile{}, errPostgresCredential
 	}

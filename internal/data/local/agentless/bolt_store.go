@@ -11,6 +11,7 @@ import (
 	bolt "go.etcd.io/bbolt"
 
 	"github.com/you/aiceberg_agent/internal/domain/entities"
+	"github.com/you/aiceberg_agent/internal/domain/ports"
 )
 
 type BoltStore struct {
@@ -194,13 +195,16 @@ func (b *BoltStore) Len() (int, int64) {
 	return b.items, b.usedBytes
 }
 
-func (b *BoltStore) AdmissionState() (int, int64, error) {
+func (b *BoltStore) AdmissionState() (ports.AgentlessOutboxUsage, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed {
-		return 0, 0, bolt.ErrDatabaseNotOpen
+		return ports.AgentlessOutboxUsage{}, bolt.ErrDatabaseNotOpen
 	}
-	return b.items, max(0, b.maxBytes-b.usedBytes) / b.minRecordBytes, nil
+	return ports.AgentlessOutboxUsage{
+		Items: b.items, Bytes: b.usedBytes, ByteLimit: b.maxBytes,
+		MaxNewItems: max(0, b.maxBytes-b.usedBytes) / b.minRecordBytes,
+	}, nil
 }
 
 func (b *BoltStore) Prune(maxAge time.Duration) (int, error) {

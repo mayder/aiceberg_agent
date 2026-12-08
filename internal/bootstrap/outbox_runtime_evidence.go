@@ -10,11 +10,16 @@ import (
 func withOutboxRuntimeEvidence(snapshot map[string]any, repo ports.OutboxRepo, flush *usecase.FlushOutbox, agentless *usecase.AgentlessHub) map[string]any {
 	snapshot["outbox_runtime"] = buildOutboxRuntimeEvidence(repo, flush)
 	if agentless != nil {
-		headroom, pending, err := agentless.OutboxAdmissionSnapshot()
+		state, err := agentless.OutboxRuntimeSnapshot()
 		evidence := map[string]any{"available": err == nil}
 		if err == nil {
-			evidence["pending_items"] = pending
-			evidence["admission_headroom"] = headroom
+			evidence["pending_items"] = state.PendingItems
+			evidence["pending_bytes"] = state.PendingBytes
+			evidence["count_limit"] = state.CountLimit
+			evidence["admission_headroom"] = state.AdmissionHeadroom
+			if state.ByteLimit > 0 {
+				evidence["byte_limit"] = state.ByteLimit
+			}
 		}
 		snapshot["agentless_outbox_runtime"] = evidence
 	}

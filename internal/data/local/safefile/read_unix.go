@@ -9,7 +9,19 @@ import (
 	"syscall"
 )
 
+func readPrivateCredential(path string, limit int) ([]byte, error) {
+	return readFile(path, limit, true)
+}
+
 func readFile(path string, limit int, private bool) ([]byte, error) {
+	file, err := openReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return readBounded(file, limit, private)
+}
+
+func openReadFile(path string) (*os.File, error) {
 	parent, err := openDirectoryMode(filepath.Dir(path), false)
 	if err != nil {
 		return nil, err
@@ -19,7 +31,23 @@ func readFile(path string, limit int, private bool) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return readBounded(os.NewFile(uintptr(descriptor), filepath.Base(path)), limit, private)
+	return os.NewFile(uintptr(descriptor), filepath.Base(path)), nil
+}
+
+// CheckPrivate verifies that a bounded owner-only file can be opened without reading it.
+func CheckPrivate(path string, limit int) error {
+	if !filepath.IsAbs(path) {
+		return ErrInvalidFile
+	}
+	return checkPrivateCredential(systemPath(filepath.Clean(path)), limit)
+}
+
+func checkPrivateCredential(path string, limit int) error {
+	file, err := openReadFile(path)
+	if err != nil {
+		return err
+	}
+	return checkBoundedFile(file, limit, true)
 }
 
 func privateFile(info os.FileInfo) bool {

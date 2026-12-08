@@ -376,6 +376,20 @@ orçamento de cada coleta e inclui recibos e amostras canônicas. Os
 protocolos adicionais exigem configuração compatível. Distribuição das
 credenciais de rotina pelo HUB e ativação em campo seguem em lotes separados.
 
+Em Windows, os leitores de credenciais locais de MySQL e PostgreSQL
+passam a validar o proprietário e a DACL pelo mesmo handle utilizado
+para leitura. A DACL deve ser protegida e admitir somente o usuário
+efetivo do Agente, SYSTEM ou Administradores locais. O HUB Windows usa
+a mesma política para anunciar os dois coletores, sem ler segredos na
+consulta de jobs. Cada coletor depende do caminho local configurado.
+Os demais leitores de perfis conservam a política anterior. Falta validar
+a candidata assinada e os dois coletores em um HUB Windows instalado.
+
+O runner Linux de navegador usa o diretório privado da unidade também
+para os arquivos temporários do Chromium. O canário instalado ainda
+exige perfil SELinux restrito e uma página compatível com os limites do
+coletor. O ajuste de diretório não muda o sandbox nem a política de rede.
+
 O receptor de traps do HUB usa habilitação explícita e fila dedicada. O Bolt
 controla capacidade e replay no mesmo commit. A instalação requer configuração
 local e ingestão compatível no servidor.
@@ -453,11 +467,27 @@ Executar somente os protocolos que precisam de proximidade do host/rede, com con
   Autenticação e validação instalada seguem pendentes.
 - [x] Executor JMX direto por RMI/TLS, com papel de leitura, hostname e
   destinos autorizados e filtro de tipos nas respostas. Seis métricas de
-  OpenJDK 17 comprovadas em fixture local. O HUB executa JAR com SHA-256 verificado. Piloto instalado pendente.
+  OpenJDK 17 comprovadas em fixture local. O HUB executa JAR com SHA-256
+  verificado. O ensaio do comando manual preserva o recibo das seis
+  métricas após HTTP 503 e reabertura do Bolt. Piloto instalado pendente.
+- [x] Empacotar o executor JMX direto nos instaladores Linux e macOS com
+  SHA-256. O ensaio local validou as cinco assinaturas dos instaladores
+  com chave de teste e usou o JAR extraído para coletar as seis métricas
+  via Agente com RMI/TLS.
+- [x] Repetir a prova JMX no host Ubuntu 24.04 amd64 do HUB 70, em
+  processo de teste com JVM descartável e sem reiniciar o serviço.
+  O aceite pelo daemon instalado e o recibo em produção seguem pendentes.
+- [x] Anunciar JMX direto somente com Java 17 ou posterior, arquivo
+  de perfis privado dentro do limite do coletor e JAR aprovado por
+  SHA-256. O teste de despacho valida a retirada e a retomada do
+  anúncio sem reinício, incluindo perfis com link ou acima do limite.
 - [x] Credenciais Basic/Bearer por referência local para OpenMetrics e
   Jolokia com TLS verificado, escopo completo e isolamento no transporte.
-  Configuração no Admin entregue. O aceite instalado de Jolokia e o
-  caminho Bearer permanecem pendentes.
+  Configuração no Admin entregue. Jolokia 2.6.5 com Bearer delegado
+  qualificou leitura, isolamento e recuperação em JVM de laboratório.
+  O anúncio autenticado requer perfil privado acessível dentro do limite
+  do coletor e os anúncios públicos permanecem independentes.
+  O aceite pelo HUB instalado com endpoint autenticado segue pendente.
 - [x] PostgreSQL somente leitura com presets de catálogo, TLS/SCRAM, perfil
   privado do HUB e validação em banco real de loopback. O HUB local do
   Agente 70 confirmou quatro métricas em produção no recibo 24512427.
@@ -539,12 +569,17 @@ Executar somente os protocolos que precisam de proximidade do host/rede, com con
   Carga local com 62 checks de nove clientes, HTTP e SNMP, oito workers
   e 64 observações na fila Bolt. HTTP 503 preservou a fila pendente
   e a entrega recuperou os dados após reabertura sem recoleta.
+  Em Linux amd64 isolado, a correção também respeitou o limite HTTP 413
+  após perda da confirmação e reinício sobre o mesmo Bolt. O receptor
+  persistiu dez observações distintas e os dez checks rodaram uma vez.
 - [ ] impedir segredo, linha sensível ou payload completo em log/outbox;
   O debug do HUB registra o ID do endpoint e códigos de resultado. HTTP
   persiste status padronizado e erros fixos, e ICMP extrai latência sem
   guardar a saída de ping. TCP, DNS e TLS usam mensagens fixas nas falhas.
   SNMP preserva categorias e OIDs autorizados nos erros de conexão, GET e
-  WALK, inclusive em observações parciais. A auditoria de payload dos
+  WALK, inclusive em observações parciais. Erros de política do Discovery
+  mantêm o código e o motivo sem reproduzir valores de configuração.
+  A auditoria de payload dos
   demais adapters e o aceite instalado seguem abertos.
 - [ ] entregar fixtures/simuladores e matriz real por protocolo/SO/fabricante;
 - [x] Pausar por 30 s o check com três estouros de orçamento registrados.

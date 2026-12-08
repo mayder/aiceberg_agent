@@ -33,11 +33,18 @@ func runJMXProbe(ctx context.Context, job entities.AgentlessJob) Result {
 	if receipt.Status != "ok" {
 		return Result{Status: "fail", Code: "jmx_" + receipt.Code}
 	}
+	return jmxSelectedResult(selection, receipt.Metrics)
+}
+
+func jmxSelectedResult(selection monitoring.JMXSelection, metrics map[string]int64) Result {
 	values := make(map[string]any, len(selection.Metrics))
 	for _, metric := range selection.Metrics {
-		if value, ok := receipt.Metrics[metric.Preset]; ok {
+		if value, ok := metrics[metric.Preset]; ok {
 			values[selection.Reference(metric)] = float64(value)
 		}
+	}
+	if len(values) == 0 {
+		return Result{Status: "fail", Code: "jmx_response_rejected"}
 	}
 	return Result{Status: "ok", Payload: map[string]any{"jmx_values_v1": values}}
 }

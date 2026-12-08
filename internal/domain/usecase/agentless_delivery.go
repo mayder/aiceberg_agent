@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"errors"
+	"net/http"
 	"time"
 
 	"github.com/you/aiceberg_agent/internal/common/logger"
@@ -34,6 +35,9 @@ func (uc *AgentlessHub) flushPriority(ctx context.Context) error {
 			if len(pending) > 0 {
 				continue
 			}
+			if lastError == nil {
+				uc.deliveryBatchLimit = 0
+			}
 			return lastError
 		}
 		err = uc.sendDelivery(ctx, batch)
@@ -45,6 +49,11 @@ func (uc *AgentlessHub) flushPriority(ctx context.Context) error {
 			}
 			if len(batch) > 1 {
 				middle := len(batch) / 2
+				if delivery.HTTPStatus == http.StatusRequestEntityTooLarge &&
+					(uc.deliveryBatchLimit == 0 || middle < uc.deliveryBatchLimit) {
+					// A full split budget must not restart at the same rejected size.
+					uc.deliveryBatchLimit = middle
+				}
 				pending = append([][]entities.AgentlessObservation{batch[:middle], batch[middle:]}, pending...)
 			} else {
 				excluded[entities.AgentlessDeliveryStream(batch[0])] = true
@@ -67,7 +76,7 @@ func eligibleDelivery(batch []entities.AgentlessObservation, excluded map[string
 
 func dedupableDelivery(batch []entities.AgentlessObservation) bool {
 	for _, o := range batch {
-		if o.DedupeKey == "" {
+		if o.DeliveryDedupeKey() == "" {
 			return false
 		}
 	}
@@ -94,10 +103,19 @@ func (uc *AgentlessHub) sendDelivery(ctx context.Context, batch []entities.Agent
 }
 
 func (uc *AgentlessHub) nextDeliveryBatch(reader ports.AgentlessDeliveryReader, pending [][]entities.AgentlessObservation, excluded map[string]bool) ([]entities.AgentlessObservation, [][]entities.AgentlessObservation, error) {
-	if len(pending) > 0 {
-		return pending[0], pending[1:], nil
+	limit := uc.flushBatchSize()
+	if uc.deliveryBatchLimit > 0 {
+		limit = min(limit, uc.deliveryBatchLimit)
 	}
-	batch, err := reader.ReadDeliveryBatch(uc.flushBatchSize(), uc.deliveryOrdinal, excluded)
+	if len(pending) > 0 {
+		batch := pending[0]
+		if len(batch) > limit {
+			pending[0] = batch[limit:]
+			return batch[:limit], pending, nil
+		}
+		return batch, pending[1:], nil
+	}
+	batch, err := reader.ReadDeliveryBatch(limit, uc.deliveryOrdinal, excluded)
 	if err == nil {
 		uc.deliveryOrdinal += uint64(len(batch))
 	}
