@@ -25,7 +25,7 @@ const (
 
 var (
 	phpExecutableName    = regexp.MustCompile(`^php(?:[0-9]+(?:\.[0-9]+)?)?(?:-(fpm|cgi))?(?:[0-9]+(?:\.[0-9]+)?)?$`)
-	phpVersionMarker     = regexp.MustCompile("\\x00X-Powered-By: PHP/([0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}[A-Za-z0-9.+:~_-]{0,80})\\x00")
+	phpVersionMarker     = regexp.MustCompile(`\x00X-Powered-By: PHP/([0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}[A-Za-z0-9.+:~_-]{0,80})\x00`)
 	errPHPMissingVersion = errors.New("version marker not unique in PHP executable")
 )
 

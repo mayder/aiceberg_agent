@@ -1727,8 +1727,12 @@ Recibo: docs/evidence/telemetry-delivery-20261125.md.
   e base legada configurada retornou os 107 pacotes da consulta RPM nativa.
   Caminhos fora da lista fixa e backends diferentes de SQLite são
   recusados. A promoção dessa correção segue no aceite do piloto.
-- [ ] Qualificar o RPM SQLite de contêineres no piloto, incluindo a
-  consulta instalada no containerd. Avaliar formatos RPM legados na frota.
+- [x] Qualificar a consulta de RPM SQLite pelo containerd no piloto
+  instalado. O Agente 707 na `0.8.72-rc.19` entregou os 20 pacotes
+  do MinIO do Onerom com cobertura completa e paridade com a
+  consulta RPM de referência.
+- [ ] Avaliar o formato RPM legado em host real da frota e comprovar
+  uma revisão aceita.
 - [x] Entregar a superfície opcional de módulos dinâmicos PHP mapeados
   no Linux. Validar OPcache e sodium em CLI e FPM reais e a leitura dos
   quatro registros pelo Agente sem privilégios no snapshot separado.
