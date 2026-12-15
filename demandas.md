@@ -1715,9 +1715,8 @@ item 13. Ativação, grants e conciliação operacional no item 14.
 
 - [x] Código local e fixtures para pressão passiva/espera MegaRAID, sem SMART, sem IA e sem alterar branch.
 - [x] Paridade PHP/Go e casos de ausência/stall/fuso/isolamento com sink no-send.
-- [ ] Check completo/revisão e publicação coordenada, sem incorporar modificações SNMP concorrentes.
-- [ ] Prova instalada no agente70/cliente1, configuração/hash aplicado, persistência/painel/alerta e rollback.
-Não encerrado; nenhum push, release/tag, atualização de agente ou notificação produtiva deste incremento.
+- [x] Manter a pressão de armazenamento no filtro da coleta periódica e testar que o inventário continua fora desse payload. Check completo e rc.33 assinada, publicada manualmente.
+- [x] Prova no Agente 70 do Inspect com a configuração 132, os snapshots 151841278 e 151845604, o painel Web, a captura de alerta em MySQL isolado e o retorno à rc.20 seguido da reaplicação da rc.33 pelo watchdog. Recibo em `aiceberg_web/docs/evidence/storage-pressure-inspect-20261215.md`.
 
 ## Confiabilidade de entrega — incidente25/11/2026
 
