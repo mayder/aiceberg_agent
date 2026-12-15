@@ -151,6 +151,14 @@ func NewHandler(cfg config.Config, outbox ports.OutboxRepo, log logger.Logger, p
 			http.Error(w, "upstream build error", http.StatusInternalServerError)
 			return
 		}
+		if version := r.URL.Query().Get("version"); version != "" {
+			query := req.URL.Query()
+			query.Set("version", version)
+			req.URL.RawQuery = query.Encode()
+		}
+		if etag := r.Header.Get("If-None-Match"); etag != "" {
+			req.Header.Set("If-None-Match", etag)
+		}
 		req.Header.Set("Authorization", auth)
 		if identity := r.Header.Get("X-Agent-Identity"); identity != "" {
 			req.Header.Set("X-Agent-Identity", identity)

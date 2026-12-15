@@ -27,10 +27,12 @@ Backlog do agente desktop/serviço. Este arquivo complementa o backlog do `aiceb
 
 ## [PKG-134] Agente/Web — diagnóstico local e controle de falhas de configuração
 
-**Status — escopo de implementação 100% concluído em 08/11/2026.** L01–L05
-entregues no Agent/Web com guard complementar da API-006 no Runtime. Main de
-implementação/commit explicitamente autorizada. Evidência:
-`docs/evidence/pkg134-local-20261108.md`. Publicação, homologação e piloto separados.
+**Status — concluído em 15/12/2026 no recorte homologado do Inspect.**
+L01–L05 entregues no Agente e no Web com compatibilidade da API-006.
+O HUB rc.34 encaminha a versão no pull do relay. O ensaio com relay
+rc.33 confirmou falha, recuperação, retorno à rc.31 e aplicação da
+configuração seguinte. Medição e rollback:
+`aiceberg_web/docs/evidence/pkg134-inspect-relay-20261215.md`.
 
 ### Base existente e evidência da lacuna
 

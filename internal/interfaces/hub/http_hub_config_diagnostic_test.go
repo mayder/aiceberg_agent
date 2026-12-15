@@ -31,3 +31,28 @@ func TestHubPreservesConfigDiagnosticBodyAndRelayIdentity(t *testing.T) {
 		t.Fatalf("status=%d", response.Code)
 	}
 }
+
+func TestHubForwardsConditionalRelayConfigPull(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("version") != "42" || r.Header.Get("If-None-Match") != "41" {
+			t.Error("HUB lost the relay configuration version")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if r.URL.Query().Has("unexpected") {
+			t.Error("HUB forwarded an unsupported parameter")
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer upstream.Close()
+
+	handler := NewHandler(config.Config{APIBaseURL: upstream.URL}, nil, testHubLogger{}, nil)
+	request := httptest.NewRequest(http.MethodGet, "/v1/agent/config?version=42&unexpected=discard", nil)
+	request.Header.Set("Authorization", "Token relay-fixture")
+	request.Header.Set("If-None-Match", "41")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusNoContent || response.Body.Len() != 0 {
+		t.Fatalf("conditional pull returned status=%d body=%q", response.Code, response.Body.String())
+	}
+}
