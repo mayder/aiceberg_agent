@@ -23,6 +23,7 @@ type CollectAndBuffer struct {
 	identityHeaderProvider func() string
 	endpoint               string
 	extraEndpoints         func() []string
+	captureFromStart       bool
 }
 
 type BufferedCollectResult struct {
@@ -69,6 +70,12 @@ func (uc *CollectAndBuffer) Execute(ctx context.Context) error {
 	return err
 }
 
+// TimestampFromCollectionStart makes a multi-step snapshot conservatively
+// predate changes that happened while its component inventory was being read.
+func (uc *CollectAndBuffer) TimestampFromCollectionStart() {
+	uc.captureFromStart = true
+}
+
 func (uc *CollectAndBuffer) ExecuteDetailed(ctx context.Context) (*BufferedCollectResult, error) {
 	start := time.Now()
 	data, err := uc.collector.Collect(ctx) // []byte
@@ -96,9 +103,13 @@ func (uc *CollectAndBuffer) ExecuteDetailed(ctx context.Context) (*BufferedColle
 		))
 		return nil, err
 	}
-	capturedAt := time.Now()
+	bufferedAt := time.Now()
+	capturedAt := bufferedAt
+	if uc.captureFromStart {
+		capturedAt = start
+	}
 	env := entities.Envelope{
-		ID:             genID(capturedAt),
+		ID:             genID(bufferedAt),
 		SchemaVersion:  1,
 		Kind:           "metric",
 		Sub:            uc.collector.Name(),

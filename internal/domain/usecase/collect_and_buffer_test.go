@@ -36,6 +36,33 @@ func (f *fakeCollector) Collect(_ context.Context) ([]byte, error) {
 	return f.data, f.err
 }
 
+type slowInventoryCollector struct {
+	fakeCollector
+	observedAt time.Time
+}
+
+func (c *slowInventoryCollector) Collect(ctx context.Context) ([]byte, error) {
+	c.observedAt = time.Now()
+	// Give a removal time distinct from the envelope's buffer time.
+	time.Sleep(5 * time.Millisecond)
+	return c.fakeCollector.Collect(ctx)
+}
+
+func TestCollectionStartPreservesOrderAgainstConcurrentRetirement(t *testing.T) {
+	collector := &slowInventoryCollector{fakeCollector: fakeCollector{
+		name: "sysmetrics", data: []byte(`{"network":{"interfaces":[]}}`),
+	}}
+	outbox := &fakeOutbox{}
+	collect := NewCollectAndBuffer(collector, outbox, &fakeLogger{}, "", "/v1/ingest/metrics")
+	collect.TimestampFromCollectionStart()
+	if err := collect.Execute(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(outbox.batch) != 1 || outbox.batch[0].TSUnixMs > collector.observedAt.UnixMilli() {
+		t.Fatalf("snapshot timestamp moved past observation: %#v", outbox.batch)
+	}
+}
+
 type fakeOutbox struct {
 	appendErr     error
 	batch         []entities.Envelope

@@ -161,6 +161,11 @@ func Run(ctx context.Context, cfg config.Config, log logger.Logger) error {
 	healthUC := usecase.NewCollectAndBufferWithIdentityProvider(newFilteredCollector(collector, "sysmetrics_health", healthEndpoint, 10*time.Minute, healthKeys()), outboxRepo, log, authHeader, identityHeaderProvider, healthEndpoint)
 	inventoryUC := usecase.NewCollectAndBufferWithIdentityProvider(newFilteredCollector(collector, "sysmetrics_inventory", inventoryEndpoint, 8*time.Hour, inventoryKeys()), outboxRepo, log, authHeader, identityHeaderProvider, inventoryEndpoint)
 	bootstrapUC := usecase.NewCollectAndBufferWithIdentityProvider(newFilteredCollector(collector, "sysmetrics_bootstrap", bootstrapEndpoint, 24*time.Hour, bootstrapKeys()), outboxRepo, log, authHeader, identityHeaderProvider, bootstrapEndpoint)
+	_, _, discoverInterfaceRetirements := discoveryRetirementScope("DISCOVERY_INTERFACE")
+	if runtime.GOOS == "windows" && mode != "relay" && discoverInterfaceRetirements {
+		metricsUC.TimestampFromCollectionStart()
+		bootstrapUC.TimestampFromCollectionStart()
+	}
 	networkCaptureUC := usecase.NewCollectAndBufferWithIdentityProvider(networkcapture.New(prefStore.Get), outboxRepo, log, authHeader, identityHeaderProvider, networkCaptureEndpoint)
 	customMetricsUC := usecase.NewCollectAndBufferWithIdentityProvider(custommetrics.New(cfg, prefStore.Get), outboxRepo, log, authHeader, identityHeaderProvider, metricsEndpoint)
 	containersUC := usecase.NewCollectAndBufferWithIdentityProvider(containers.New(cfg, prefStore.Get), outboxRepo, log, authHeader, identityHeaderProvider, metricsEndpoint)

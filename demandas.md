@@ -335,7 +335,7 @@ HUB e relays nunca executam simultaneamente o mesmo assignment autoritativo vál
 
 ## [PKG-117] Discovery local, autorregistro e protótipos
 
-Status: evento local e emissão de retirada de interface implementados para Linux e Windows em 24/11/2026; ensaio real Windows e demais fontes pendentes. Prioridade: P1. Coordenação: Web PKG-117 e Runtime PKG-21.
+Status: ciclo de retirada e retorno nativo confirmado no backend para interface, serviço, Registro e Event Log Windows. Remoção física de disco, partição e sensor Linux segue pendente. Prioridade: P1. Coordenação: Web PKG-117 e Runtime PKG-21.
 
 A geração do evento usa a identidade normalizada da prévia de inventário Web,
 com fixtures compartilhadas para as seis fontes. Formato de MAC, caminhos e
@@ -349,8 +349,10 @@ O coletor exige habilitação explícita de cliente e ativo no serviço.
 No Windows, a retirada exige uma notificação de exclusão e confirmação
 na tabela de interfaces do sistema. Remover apenas a família IPv4/IPv6
 enquanto a interface permanece presente não inicia retirada. Compilação
-Windows e testes da reconciliação passaram. O ensaio de retirada em host
-Windows continua pendente.
+Windows e testes da reconciliação passaram. Em 14/12, a rc.32 abriu
+a retirada do KM-TEST Loopback em 150731785, descartou a evidência
+passada em 150731786 e confirmou o mesmo MAC em 150735125. O
+loopback foi removido e o Agente 2 retomou a telemetria via Relay.
 No Linux, a retirada de discos e partições usa eventos de remoção de
 bloco do kernel e a ausência confirmada no inventário sysfs. A identidade
 usa o nome publicado em `disk.io_stats`. O teste isolado criou e removeu
@@ -370,7 +372,8 @@ revalida a exclusão antes de reenviar um evento que falhou no outbox.
 O snapshot de serviços e o detector de retirada agora compartilham a
 enumeração paginada do SCM. O snapshot preserva o nome interno usado
 pelo Discovery e os estados de serviço independem do idioma do Windows.
-O ensaio em host Windows com remoção real ainda está pendente. Em Linux,
+O ensaio SCM no Windows confirmou retirada e retorno no backend entre
+os snapshots 150351627 e 150352651. Em Linux,
 o Agente usa o inventário de unidades instaladas do systemd e só emite a
 retirada de um serviço antes observado quando o systemd confirma ausência
 no estado de carga. Unidades apenas paradas, desabilitadas ou mascaradas
@@ -379,7 +382,8 @@ reenvio do evento original após falha do outbox e retorno com a mesma
 identidade. Nos agentes e HUBs habilitados para Discovery de serviços,
 o snapshot com a preferência de serviços ativa agora também publica unidades
 instaladas e inativas. O teste nativo em systemd verificou a presença no
-inventário, a remoção e o retorno. A qualificação em produção segue pendente.
+inventário, a remoção e o retorno. O canário Linux do Inspect confirmou
+a reativação da série de serviço com a amostra histórica preservada.
 Os ciclos de retirada de serviços agora usam variação de cadência e
 retentativa limitada após falhas de enumeração ou do outbox. O ensaio
 Linux nativo repetiu o ciclo de remoção e retorno. O teste de cadência
@@ -397,8 +401,9 @@ descartável da base RPM real. Para aplicações Windows, o Agente acompanha
 as chaves de desinstalação da máquina nas visões 32 e 64 bits do Registro.
 Duas capturas completas sem a chave confirmam a retirada de um nome
 observado sem ambiguidade. Mudança de chave com o mesmo nome, renomeação
-em uma chave presente e leitura incompleta preservam o item. Falta o
-ensaio de desinstalação e reinstalação em host Windows.
+em uma chave presente e leitura incompleta preservam o item. No canário
+Windows, 150704636, 150706954 e 150707989 registraram a presença,
+a retirada e o retorno da mesma identidade da chave temporária.
 O Agente também produz retirada opt-in para arquivos identificados pelo
 Discovery de logs. Só acompanha candidatos que chegaram à fila e exige
 duas confirmações da ausência separadas por pelo menos dois minutos,
@@ -407,7 +412,9 @@ troca de diretório e falha de leitura preservam a fonte. No Windows, a
 descoberta confirma o registro dos canais padrão e configurados no Event
 Log. A retirada exige duas respostas nativas de canal inexistente, com o
 mesmo intervalo. Canais desabilitados continuam registrados; falhas de
-acesso interrompem a confirmação. Falta o ensaio em host Windows.
+acesso interrompem a confirmação. No canário Windows, 150710063,
+150717560 e 150718742 registraram a presença, a retirada e o retorno
+da mesma identidade do canal temporário.
 Em Linux, fontes vinculadas a uma unit do systemd e ao socket do
 journald exigem a ausência do caminho já observado e a confirmação
 `not-found/inactive` no gerenciador local. A consulta também foi

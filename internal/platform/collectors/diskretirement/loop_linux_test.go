@@ -104,7 +104,7 @@ func createDisposableLoop(t *testing.T) (string, func()) {
 		owned := true
 		remove := func() {
 			if owned {
-				if err := unix.IoctlSetInt(fd, unix.LOOP_CTL_REMOVE, index); err != nil {
+				if err := removeDisposableLoop(fd, index); err != nil {
 					t.Fatalf("remove owned fixture %s: %v", name, err)
 				}
 				owned = false
@@ -118,6 +118,18 @@ func createDisposableLoop(t *testing.T) (string, func()) {
 	}
 	t.Fatal("no unused slot for a disposable loop device")
 	return "", nil
+}
+
+func removeDisposableLoop(fd, index int) error {
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		err := unix.IoctlSetInt(fd, unix.LOOP_CTL_REMOVE, index)
+		if !errors.Is(err, unix.EBUSY) || time.Now().After(deadline) {
+			return err
+		}
+		// udev can briefly open the new device while processing its add event.
+		time.Sleep(50 * time.Millisecond)
+	}
 }
 
 func waitForBlockSubscription(t *testing.T, ctx context.Context, done <-chan error) {

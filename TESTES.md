@@ -1662,6 +1662,17 @@ System e um canal de fixture inexistente em Windows. Sua compilação foi
 verificada para Windows x64. A execução em host Windows e a remoção e
 volta de um canal real seguem pendentes.
 
+Na GLG-CTG-HML-01, o backend registrou a retirada do canal descartável
+no snapshot 150717560 e confirmou seu retorno no snapshot 150718742.
+O mesmo piloto comprovou a retirada e o retorno de uma aplicação do
+Registro com a mesma impressão digital. No loopback Windows, o ensaio
+reproduziu uma corrida com métricas iniciadas antes da retirada. A
+regressão `TestCollectionStartPreservesOrderAgainstConcurrentRetirement`
+confere o timestamp do envelope nesse cenário. Com a rc.32 instalada,
+o snapshot 150731785 abriu a retirada. A captura 150731786, iniciada
+antes do evento, preservou a pendência, e 150735125 confirmou o retorno
+do mesmo MAC. Foram removidos o dispositivo e a configuração temporária.
+
 ### Consulta SNMPv1 delegada
 
 `TestRelayPilotSNMPv1AgainstNetSNMP` executa três consultas recorrentes
