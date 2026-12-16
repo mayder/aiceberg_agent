@@ -455,8 +455,11 @@ para leitura. A DACL deve ser protegida e admitir somente o usuário
 efetivo do Agente, SYSTEM ou Administradores locais. O HUB Windows usa
 a mesma política para anunciar os dois coletores, sem ler segredos na
 consulta de jobs. Cada coletor depende do caminho local configurado.
-Os demais leitores de perfis conservam a política anterior. Falta validar
-a candidata assinada e os dois coletores em um HUB Windows instalado.
+Os demais leitores de perfis conservam a política anterior. O Windows
+validou localmente DACL e coleta SQL com TLS. O aceite operacional do L08
+usa HUBs Linux existentes. No Inspect, os HUBs 4 e 70 entregaram os recibos
+de MySQL e PostgreSQL, respectivamente. Na SADA, a GLG-CTG-HML-01 permanece
+como relay do HUB 84.
 
 O runner Linux de navegador usa o diretório privado da unidade também
 para os arquivos temporários do Chromium. O canário instalado ainda
