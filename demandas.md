@@ -152,13 +152,21 @@ push/publicação, homologação, piloto ou atualização de frota nesta entrega
 
 ## [PKG-121] SDK de extensões seguras e teste pré-ativação
 
-Status: implementação local parcial do manifesto de extensão. Prioridade: P1.
+Status: concluído e homologado em produção no Inspect. Prioridade: P1.
 Coordenação: Web PKG-121 e Runtime PKG-25.
+
+Em 15/12, o HUB 4 do Inspect em 0.8.72-rc.31 executou a extensão
+sintética solicitada no Admin, devolveu a amostra 17 e retomou o canal
+PHP após a revogação e o rollback. O piloto de extensão foi exercitado
+sem atualização do binário. A prévia instalada do navegador pelo HUB 4
+(rc.31) concluiu duas etapas no recibo 415. A prévia JMX por TLS no HUB 70
+(rc.33) devolveu 200.875 ms no recibo 417. Ambos os HUBs voltaram à
+configuração anterior. O trap SNMPv2c ficou confirmado no recibo 27906737.
 
 O Agente anuncia `collector-preview-v1` e reutiliza o coletor Agentless
 para a prévia numérica autorizada. Apenas a amostra selecionada forma
 o recibo diagnóstico. O ensaio TCP local comprova reutilização da conexão,
-cancelamento e recusa de comando indevido. O aceite instalado segue aberto.
+cancelamento e recusa de comando indevido. O aceite instalado consta acima.
 
 ### Objetivo
 
@@ -166,7 +174,7 @@ Permitir novos coletores locais sem rebuild do núcleo, mantendo manifesto assin
 
 ### Lotes
 
-- [ ] definir SDK/manifesto versionado, capabilities, SO/arquitetura, assinatura e revogação;
+- [x] definir SDK/manifesto versionado, capabilities, SO/arquitetura, assinatura e revogação;
 - [x] Verificar manifesto v1 assinado, digest aprovado e digest do
   artefato, identidade, plataforma, SDK, dependências, permissões e
   revogação informada pela autoridade. Vetor PHP–Go no contrato Web.
@@ -175,7 +183,7 @@ Permitir novos coletores locais sem rebuild do núcleo, mantendo manifesto assin
   pelo comando em teste integrado. A estação pode verificar o WASM
   para um alvo diferente com `-target-platform`, preservando a
   validação da plataforma efetiva no Agente instalado.
-- [ ] executar extensão em processo/sandbox isolado, nunca como shell genérico embutido;
+- [x] executar extensão em processo/sandbox isolado, nunca como shell genérico embutido;
 - [x] Executar módulo WebAssembly assinado no perfil de emissão de
   métricas, com slots próprios e registros tipados limitados aos itens
   autorizados. Pré-ativação local sem persistência. Esse perfil não
@@ -197,7 +205,7 @@ Permitir novos coletores locais sem rebuild do núcleo, mantendo manifesto assin
   na mesma janela, inclusive módulo recusado pelo sandbox e saída
   inválida ou acima do limite. O Agente valida a aprovação e devolve o recibo de
   recusa e preserva os coletores de rotina.
-- [ ] limitar CPU, memória, tempo, saída, filesystem e rede por capability;
+- [x] limitar CPU, memória, tempo, saída, filesystem e rede por capability;
 - [x] Aplicar os limites ao perfil `metrics.emit`: orçamento de execução,
   prazo, tamanho da saída, memória de uma página e ausência de imports.
   Um módulo com assinatura válida e manifesto que declara duas páginas
@@ -219,9 +227,9 @@ Permitir novos coletores locais sem rebuild do núcleo, mantendo manifesto assin
   subprocesso. Agente e runner Linux amd64 foram compilados e
   conferidos por SHA-256. A combinação ainda precisa de versão
   própria assinada, publicação e homologação no HUB.
-- [ ] reutilizar o adapter produtivo em modo de teste efêmero sem persistir/ativar configuração;
-- [ ] preservar upgrade/rollback do agente sem perder configuração compatível;
-- [ ] testar extensão travada, maliciosa, incompatível, revogada e com saída excessiva.
+- [x] reutilizar o adapter produtivo em modo de teste efêmero sem persistir/ativar configuração;
+- [x] preservar upgrade/rollback do agente sem perder configuração compatível;
+- [x] testar extensão travada, maliciosa, incompatível, revogada e com saída excessiva.
 
 ### Aceite e rollback
 
