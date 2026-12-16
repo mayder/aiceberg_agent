@@ -6,6 +6,10 @@ Fonte de verdade para prontidão de release, prioridade, métricas, dependência
 
 Este arquivo governa decisões transversais. Backlog fica em `DEMANDAS.md`; workflow, arquitetura e SOLID ficam em `QUALITY_ROADMAP.md`.
 
+## Política de publicação
+
+Use o procedimento manual documentado como padrão para publicar artefatos do Agente. Execute esteira de publicação no GitHub Actions somente a pedido explícito do titular. Commit, push de código e pedido genérico de publicação não autorizam gatilhos de release. Preserve assinatura, checksums, evidência da versão e o pré-voo para atualização remota. Se o procedimento manual não atender aos gates, informe o bloqueio.
+
 ## Gates de release
 
 Nenhuma entrega deve ser considerada pronta sem cumprir os gates aplicáveis.
