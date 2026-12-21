@@ -755,6 +755,22 @@ preserva a consulta padrão, o comando manual e a seleção explícita.
 
 Os testes de contrato de arquivos/runtimes de logdiscovery injetam processos/listeners controlados, em vez de varrer processos reais do Mac com lsof. Os adaptadores reais continuam como defaults em produção; a validação não desliga nem enfraquece a descoberta produtiva.
 
+### Fila Agentless sob carga sustentada — 17/12/2026
+
+```sh
+AICEBERG_AGENTLESS_SUSTAINED_TEST=1 go test -race -count=1 -v \
+  ./internal/domain/usecase -run '^TestAgentlessHubSustainedLoadAndRecovery$'
+```
+
+O teste usa HTTP em loopback e Bolt em diretório temporário. Oferece ondas
+de 100 checks de nove clientes com cadência-alvo de um segundo. Após cinco
+ondas saudáveis, oito ondas recebem HTTP 503. A fila atinge 800 registros
+e bloqueia a onda seguinte. Ao reabrir o Bolt, o uso e os limites permanecem
+iguais. O receptor de teste aceita um lote e devolve 503, e a nova entrega
+reusa as mesmas 100 chaves. A drenagem libera as 800 vagas e a coleta retoma.
+Cada um dos 2.400 checks executa uma vez e o receptor confirma uma identidade
+por check. O teste de carga mista existente cobre também segmentos SNMP.
+
 ### Capacidade limitada do HUB —0.8.56
 
 Teste coordenado por canais comprova dois destinos simultâneos, limite de workers, ACK apenas dos três destinos bons e retenção do destino falho. Teste de bootstrap cobre defaults HUB400/4, tetos400/8, rollback50/1 e ausência de mudança em relay/direct. Executar race detector nos novos testes e gate completo. Regularidade SBC em produção permanece gate separado.

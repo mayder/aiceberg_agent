@@ -474,6 +474,13 @@ O diagnóstico de runtime informa a contagem pendente e a folga de admissão
 da fila agentless. A medição usa o mesmo cálculo do despachante e distingue
 fila indisponível de fila vazia. A comprovação no HUB instalado segue pendente.
 
+O L10 qualificou a fila persistente do HUB em loopback, com carga sustentada,
+indisponibilidade HTTP 503 e reabertura do Bolt. Foram 2.400 checks de nove
+clientes sintéticos, com pico de oito coletas simultâneas e bloqueio de novos
+checks no teto de 800 observações. A fila drenou, reentregou um lote sem ACK
+com as mesmas chaves e retomou as coletas sem perda nem nova execução de
+checks já coletados. Ver `TESTES.md`.
+
 O piloto de cadência pode definir `AGENTLESS_RESPECT_DUE_AT=true`
 para retirar a antecipação das buscas de rotina. O intervalo até a
 coleta e a ingestão será medido no HUB escolhido. O modo padrão mantém
