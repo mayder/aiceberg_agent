@@ -1883,3 +1883,7 @@ Recibo: docs/evidence/telemetry-delivery-20261125.md.
   parcial o primeiro recibo. A correção publicada no receptor e no
   Agente preservou as duas entradas sem versão na revisão completa.
 - [ ] Validar o fluxo completo em piloto assinado com orçamento de frota.
+
+## Contraparte do Runtime PKG-30, L05 — API-010, 30/12/2026
+
+O checkout suportado carecia de emissor e encaminhamento para produtividade. Implementado o cliente mínimo acionado explicitamente, com ensaio de CPU e estado sintéticos. A configuração do cliente no servidor controla o armazenamento. Qualificação em equipamento e habilitação em campo continuam pendentes.

@@ -36,7 +36,7 @@ func TestTopologyPreservesRelayThroughHubOnly(t *testing.T) {
 }
 
 func TestLegacyHTTPContractsRemainExplicit(t *testing.T) {
-	for _, name := range []string{"ping", "bootstrap", "config", "selfheal", "update-report", "ingest"} {
+	for _, name := range []string{"ping", "bootstrap", "config", "selfheal", "update-report", "productivity-report", "ingest"} {
 		if len(LegacyHTTPContracts[name]) == 0 {
 			t.Fatalf("missing legacy HTTP contract %s", name)
 		}

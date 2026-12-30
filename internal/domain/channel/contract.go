@@ -48,12 +48,13 @@ const (
 )
 
 var LegacyHTTPContracts = map[string][]string{
-	"ping":          {"/v1/agent/ping"},
-	"bootstrap":     {"/v1/agent/bootstrap", "/v1/ingest/bootstrap"},
-	"config":        {"/v1/agent/config"},
-	"selfheal":      {"/v1/agent/selfheal-commands", "/v1/agent/selfheal-report"},
-	"update-report": {"/v1/agent/update-report"},
-	"ingest":        {"/v1/ingest", "/v1/ingest/metrics", "/v1/ingest/health", "/v1/ingest/inventory", "/v1/ingest/network_capture"},
+	"ping":                {"/v1/agent/ping"},
+	"bootstrap":           {"/v1/agent/bootstrap", "/v1/ingest/bootstrap"},
+	"config":              {"/v1/agent/config"},
+	"selfheal":            {"/v1/agent/selfheal-commands", "/v1/agent/selfheal-report"},
+	"update-report":       {"/v1/agent/update-report"},
+	"productivity-report": {"/v1/agent/productivity-report"},
+	"ingest":              {"/v1/ingest", "/v1/ingest/metrics", "/v1/ingest/health", "/v1/ingest/inventory", "/v1/ingest/network_capture"},
 }
 
 type Topology struct {

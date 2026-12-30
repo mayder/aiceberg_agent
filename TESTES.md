@@ -2265,3 +2265,9 @@ do payload, cancelamento e recusa de HTTP POST.
 `TestBrowserServiceRunsTheApprovedRecipeFromTheHub` também confere a
 prévia por socket com Chrome real. O recibo contém só a amostra
 selecionada e o runner recusa uma receita com clique sem fazer GET.
+
+## API-010 — Transporte do relatório sintético, 30/12/2026
+
+`go test -race -count=1 ./internal/data/remote ./internal/domain/channel -run 'TestProductivity|TestLegacyHTTPContracts'` passou. O cliente preservou zero e converteu 12h05 UTC−3 para 15h05 UTC. Conferidos corpo mínimo, credencial sintética e identidade. Casos de erro abrangem redirecionamento, HTTP sem TLS, relay, falta de vínculo, valor inválido, resposta excedente, armazenamento desligado e confirmação divergente.
+
+Em HTTPS de loopback com certificado temporário confiado só pelo teste, o cliente Go enviou o mesmo envelope em modo direto e HUB ao handler do Runtime com identidade exigida. Os dois recibos de armazenamento foram aceitos e o MySQL 8.4 guardou uma amostra. Somente dados sintéticos. Evidência operacional no TESTES.md do Runtime.

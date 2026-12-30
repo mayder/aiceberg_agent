@@ -996,3 +996,9 @@ subprocesso falhar, o HUB envia a recusa enquanto a concessão estiver
 vigente. O rollback usa a versão anterior do Agente e, se necessário,
 desabilita a emissão da prévia no recorte enquanto a combinação de
 versões é conferida.
+
+## DEC-20261230-01 — Envio explícito da API-010
+
+A migração do Runtime precisa de um consumidor HTTP verificável. O adaptador aceita uma observação pronta com ID opaco, instante, estado e CPU. Ele usa o token e a identidade assinada do agente em HTTPS validado com destino fixo. Não inicia captura, agendador ou envio periódico. O HUB envia apenas sua própria amostra. O relay recusa o envio para impedir saída direta.
+
+O ID acompanha as tentativas. Só há confirmação de armazenamento quando o recibo identifica o agente, cliente e envelope esperados. Funcionalidade desligada devolve falso sem erro. Resposta inválida ou indisponível exige decisão do chamador. Para reverter, retirar a chamada explícita ou usar a versão anterior do adaptador.

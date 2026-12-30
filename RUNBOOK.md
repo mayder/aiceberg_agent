@@ -1831,3 +1831,7 @@ Preservar backup/cfg75 da0.8.72-rc.3,pré-verificação fresca,assinatura/cincoS
 Comparar last_input_groups/last_dispatch_groups e last_identity_reasons (somente contagens),ACK,idade da fila e CPU/RSS do mesmoPID. Claims legados semIDs só agrupam após HMAC válido e sujeitohost/instalação estável. Atualizar exclusivamenteHUB84 com readiness fresco,backup/configCAS e pacotes assinados;rollbackrc.4,sem limpeza de filas ou alteraçãoAPI/Runtime/DLQ.
 
 Recibo de publicação e limites do piloto: docs/evidence/telemetry-delivery-20261125.md. rc.5/cfg77 confirmada apenas no HUB84; fila ainda sem normalização, verificador local conservador em800/800claims, sem atribuir esse motivo à API. Windows585 adiado pelo titular; sem fechamento de recuperação.
+
+## Transporte de diagnóstico da API-010 — 30/12/2026
+
+O laboratório chama `NewProductivityClient(cfg).Send(ctx, sample)` com dados sintéticos. O contrato de dados aceita ID alfanumérico de até 120 caracteres com hífen ou sublinhado, hora com fuso, CPU de 0 a 100 e estado active, idle, locked ou offline. Usar o mesmo ID numa repetição da mesma amostra e um novo ID para outra observação. O retorno falso sem erro indica recurso desativado. Encerrar o diagnóstico removendo o chamador de teste. O binário de serviço permanece sem envio periódico.
