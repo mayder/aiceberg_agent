@@ -80,6 +80,9 @@ func newObservationFromResult(job entities.AgentlessJob, res Result, started tim
 	obs.CommandID = strings.TrimSpace(job.CommandID)
 	obs.CorrelationID = strings.TrimSpace(job.CorrelationID)
 	applyObservationSegmentMeta(&obs, job, started)
+	if obs.SegmentStartedAt == nil && !started.IsZero() {
+		obs.CollectionStartedAt = &started
+	}
 
 	if job.Endpoint != nil {
 		id := job.Endpoint.ID

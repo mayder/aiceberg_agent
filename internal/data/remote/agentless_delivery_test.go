@@ -22,19 +22,25 @@ func TestAgentlessAttemptTimingIsExplicitUTCWithoutMutatingObservation(t *testin
 			Observations []map[string]any `json:"observations"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		attempts = append(attempts, body.Observations[0])
-		fmt.Fprint(w, `{"status":"ok","saved":1,"failed":0}`)
+		attempts = append(attempts, body.Observations...)
+		fmt.Fprint(w, `{"status":"ok","saved":3,"failed":0}`)
 	}))
 	defer server.Close()
 	at := time.Date(2026, 11, 6, 9, 0, 0, 123456789, time.FixedZone("local", -3*3600))
 	o := entities.AgentlessObservation{ID: "persisted", CheckID: 7, ObservedAt: at, SegmentStartedAt: &at, DedupeKey: "immutable", Payload: map[string]any{"original": true}}
 	client := NewAgentlessHubClient(config.Config{APIBaseURL: server.URL})
+	started := at.Add(-time.Second)
+	probe := entities.AgentlessObservation{ID: "probe", CheckID: 8, CollectionStartedAt: &started, ObservedAt: at}
+	legacy := entities.AgentlessObservation{ID: "old", CheckID: 9, ObservedAt: at}
 	for i := 0; i < 2; i++ {
-		if err := client.SendObservations(context.Background(), []entities.AgentlessObservation{o}); err != nil {
+		if err := client.SendObservations(context.Background(), []entities.AgentlessObservation{o, probe, legacy}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, item := range attempts {
+	if len(attempts) != 6 {
+		t.Fatalf("got %d observations", len(attempts))
+	}
+	for i, item := range attempts {
 		timing := item["delivery_timing"].(map[string]any)
 		if timing["version"] != "agentless_delivery_v1" || timing["segment_finished_at"] != "2026-11-06T12:00:00.123456789Z" {
 			t.Fatalf("wrong origin: %v", timing)
@@ -42,14 +48,26 @@ func TestAgentlessAttemptTimingIsExplicitUTCWithoutMutatingObservation(t *testin
 		if _, err := time.Parse(time.RFC3339Nano, timing["hub_send_started_at"].(string)); err != nil {
 			t.Fatal(err)
 		}
-		if item["dedupe_key"] != "immutable" {
+		if i%3 == 2 {
+			if _, exists := timing["collection_started_at"]; exists {
+				t.Fatal("legacy observation received a fabricated start")
+			}
+			continue
+		}
+		if i%3 == 1 {
+			if timing["collection_started_at"] != started.UTC().Format(time.RFC3339Nano) || item["segment_started_at"] != nil {
+				t.Fatal("probe lost its start or changed segment identity")
+			}
+			continue
+		}
+		if timing["collection_started_at"] != at.UTC().Format(time.RFC3339Nano) || item["dedupe_key"] != "immutable" {
 			t.Fatal("dedupe changed")
 		}
 	}
 	if len(o.Payload) != 1 || o.ID != "persisted" || !o.ObservedAt.Equal(at) {
 		t.Fatal("mutated queued observation")
 	}
-	if attempts[0]["delivery_timing"].(map[string]any)["hub_send_started_at"] == attempts[1]["delivery_timing"].(map[string]any)["hub_send_started_at"] {
+	if attempts[0]["delivery_timing"].(map[string]any)["hub_send_started_at"] == attempts[3]["delivery_timing"].(map[string]any)["hub_send_started_at"] {
 		t.Fatal("retry reused attempt time")
 	}
 }

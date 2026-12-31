@@ -54,6 +54,9 @@ func TestTCPMonitoringUsesOneExistingConnection(t *testing.T) {
 	if o.Status != "ok" || o.MonitoringSamples == nil || calls.Load() != 1 {
 		t.Fatalf("TCP collected more than once or absent metadata: %+v calls=%d", o, calls.Load())
 	}
+	if o.CollectionStart() == nil || o.CollectionStart().After(o.ObservedAt) || o.SegmentStartedAt != nil {
+		t.Fatal("TCP probe missing start or marked as segmented")
+	}
 	sample := o.MonitoringSamples.Samples[0]
 	if sample.State != "ok" || sample.Value == nil || *sample.Value != float64(o.LatencyMs) || sample.Unit != "milliseconds" {
 		t.Fatal("latency mismatch", sample)

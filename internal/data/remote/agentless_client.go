@@ -260,7 +260,9 @@ func (c *AgentlessHubClient) SendObservations(ctx context.Context, list []entiti
 		}
 		if o.SegmentStartedAt != nil && !o.SegmentStartedAt.IsZero() {
 			item["segment_started_at"] = o.SegmentStartedAt.Format("2006-01-02 15:04:05")
-			item["delivery_timing"].(map[string]any)["collection_started_at"] = o.SegmentStartedAt.UTC().Format(time.RFC3339Nano)
+		}
+		if start := o.CollectionStart(); start != nil {
+			item["delivery_timing"].(map[string]any)["collection_started_at"] = start.UTC().Format(time.RFC3339Nano)
 		}
 		if key := o.DeliveryDedupeKey(); key != "" {
 			item["dedupe_key"] = key

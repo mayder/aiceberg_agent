@@ -12,10 +12,11 @@ import (
 
 func TestDeliverySelectionParityRestartSequenceAndFairness(t *testing.T) {
 	at := time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)
+	start := at.Add(-2 * time.Hour)
 	list := []entities.AgentlessObservation{
 		{ID: "z-part", CheckID: 1, CollectionKind: "metrics_fast", ObservedAt: at, SegmentStartedAt: &at, SegmentSeq: 1, DedupeKey: "part"},
 		{ID: "a-final", CheckID: 1, CollectionKind: "metrics_fast", ObservedAt: at, SegmentStartedAt: &at, SegmentSeq: 2, IsFinal: true, DedupeKey: "final"},
-		{ID: "slow-old", CheckID: 2, CollectionKind: "switchport_slow", ObservedAt: at.Add(-time.Hour)},
+		{ID: "slow-old", CollectionStartedAt: &start, CheckID: 2, CollectionKind: "switchport_slow", ObservedAt: at.Add(-time.Hour)},
 	}
 	for i := 3; i < 9; i++ {
 		list = append(list, entities.AgentlessObservation{ID: fmt.Sprint(i), CheckID: i, CollectionKind: "metrics_fast", ObservedAt: at.Add(time.Duration(i) * time.Second)})

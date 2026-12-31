@@ -6,6 +6,17 @@ import (
 	"time"
 )
 
+// CollectionStart retains the original segment clock on queued SNMP receipts.
+func (o AgentlessObservation) CollectionStart() *time.Time {
+	if o.SegmentStartedAt != nil && !o.SegmentStartedAt.IsZero() {
+		return o.SegmentStartedAt
+	}
+	if o.CollectionStartedAt != nil && !o.CollectionStartedAt.IsZero() {
+		return o.CollectionStartedAt
+	}
+	return nil
+}
+
 // AgentlessDeliveryStream preserves each collection independently. Legacy items
 // without collection identity conservatively share a check/segment stream.
 func AgentlessDeliveryStream(o AgentlessObservation) string {

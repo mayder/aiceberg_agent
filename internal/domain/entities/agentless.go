@@ -161,6 +161,9 @@ type AgentlessObservation struct {
 	MonitoringSamples *monitoring.Batch                    `json:"monitoring_samples_v1,omitempty"`
 	ProbeReport       *monitoring.ProbeReport              `json:"probe_report_v1,omitempty"`
 	Assignment        *monitoring.CollectorAssignmentGrant `json:"collector_assignment_v1,omitempty"`
+
+	// CollectionStartedAt measures unsegmented probes without changing the delivery stream.
+	CollectionStartedAt *time.Time `json:"collection_started_at,omitempty"`
 }
 
 // DeliveryDedupeKey derives a stable wire key for observations already in the outbox.
