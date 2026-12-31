@@ -1891,3 +1891,9 @@ O checkout suportado carecia de emissor e encaminhamento para produtividade. Imp
 ## HTTPS do HUB — validade no recibo da coleta em 31/12/2026
 
 A integração com a regra de validade do Runtime usa a primeira conexão HTTPS verificada pelo HUB. A observação envia somente o número de dias junto do status e do código HTTP. A qualificação do binário assinado no HUB instalado continua pendente.
+
+## Início da coleta do HUB por tentativa em 31/12/2026
+
+Na amostra de 2.048 observações de três HUBs, 528 tinham início mensurável na entrega. O Agente passou a conservar o início das sondas sem segmento na fila e em delivery_timing. A ordem, o agrupamento e a identidade dos segmentos continuam definidos pelos campos originais. Falta validar a versão assinada em campo, inclusive com diagnóstico contemporâneo da fila no início e no fim da janela.
+
+Na segunda leitura agregada das últimas 2.048 observações, as 464 SNMP tinham início e fim válidos. As outras 1.584 informavam duração da sonda e fim do segmento. Foram 1.503 ICMP, 69 HTTP, seis TCP, três PostgreSQL e três MySQL. No SNMP, 95% das coletas levaram até 15.113 ms. O percentil 95 entre conclusão e envio atingiu 53 s tanto no ICMP quanto no SNMP. Esses dois intervalos usam o relógio do próprio HUB. O único diagnóstico com orçamento da fila em 56 recibos estava 577 horas atrás. A medição da capacidade atual segue aberta.
