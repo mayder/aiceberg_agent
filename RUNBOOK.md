@@ -1835,3 +1835,7 @@ Recibo de publicação e limites do piloto: docs/evidence/telemetry-delivery-202
 ## Transporte de diagnóstico da API-010 — 30/12/2026
 
 O laboratório chama `NewProductivityClient(cfg).Send(ctx, sample)` com dados sintéticos. O contrato de dados aceita ID alfanumérico de até 120 caracteres com hífen ou sublinhado, hora com fuso, CPU de 0 a 100 e estado active, idle, locked ou offline. Usar o mesmo ID numa repetição da mesma amostra e um novo ID para outra observação. O retorno falso sem erro indica recurso desativado. Encerrar o diagnóstico removendo o chamador de teste. O binário de serviço permanece sem envio periódico.
+
+## HTTPS do HUB — validade no recibo da coleta em 31/12/2026
+
+Em um HUB autorizado para o piloto, comparar a revisão instalada e o recibo na próxima janela de uma verificação https já existente. Usar o certificado do primeiro destino. O campo opcional days_to_expire registra o piso do intervalo entre a expiração e a resposta, em dias de 24 horas. A medição usa a sessão original. A ausência do campo significa validade indisponível. Em TLS rejeitado conferir a falha HTTP e preservar o estado inconclusivo da regra. Conferir também fila, duplicatas e latência. O campo usa a retenção atual da observação. O fluxo dispensa credencial nova. O retorno usa a versão assinada anterior no mesmo HUB, preserva a fila de entrega e confirma que os próximos recibos voltam a conter apenas as métricas anteriores.

@@ -272,6 +272,9 @@ func runHTTP(ctx context.Context, job entities.AgentlessJob) Result {
 		"status_code": resp.StatusCode,
 		"status":      status,
 	}
+	if strings.EqualFold(job.Tipo, "https") {
+		addHTTPSExpiry(payload, resp, time.Now())
+	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 400 {
 		return Result{Status: "ok", LatencyMs: latency, Payload: payload}
 	}

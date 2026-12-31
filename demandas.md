@@ -1887,3 +1887,7 @@ Recibo: docs/evidence/telemetry-delivery-20261125.md.
 ## Contraparte do Runtime PKG-30, L05 — API-010, 30/12/2026
 
 O checkout suportado carecia de emissor e encaminhamento para produtividade. Implementado o cliente mínimo acionado explicitamente, com ensaio de CPU e estado sintéticos. A configuração do cliente no servidor controla o armazenamento. Qualificação em equipamento e habilitação em campo continuam pendentes.
+
+## HTTPS do HUB — validade no recibo da coleta em 31/12/2026
+
+A integração com a regra de validade do Runtime usa a primeira conexão HTTPS verificada pelo HUB. A observação envia somente o número de dias junto do status e do código HTTP. A qualificação do binário assinado no HUB instalado continua pendente.
