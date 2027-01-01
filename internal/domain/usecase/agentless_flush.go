@@ -20,13 +20,18 @@ func (uc *AgentlessHub) flushBatchSize() int {
 }
 
 func (uc *AgentlessHub) Flush(ctx context.Context) error {
+	remaining := agentlessFlushBatches
+	return uc.flushLimited(ctx, &remaining)
+}
+
+func (uc *AgentlessHub) flushLimited(ctx context.Context, remaining *int) error {
 	uc.flushMu.Lock()
 	defer uc.flushMu.Unlock()
 	if uc.cfg.AgentlessDeliveryPriority {
-		return uc.flushPriority(ctx)
+		return uc.flushPriority(ctx, remaining)
 	}
 	uc.deliveryBatchLimit = 0
-	for i := 0; i < agentlessFlushBatches; i++ {
+	for *remaining > 0 {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -37,6 +42,7 @@ func (uc *AgentlessHub) Flush(ctx context.Context) error {
 		if n == 0 {
 			return nil
 		}
+		*remaining--
 	}
 	return nil
 }

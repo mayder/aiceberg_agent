@@ -172,6 +172,7 @@ type Config struct {
 	AgentlessJobsLimit                 int
 	AgentlessLockSec                   int
 	AgentlessDeliveryPriority          bool
+	AgentlessFlushDuringPoll           bool
 	AgentlessFlushBatch                int
 	AgentlessDebug                     bool
 	AutoUpdateEnabled                  bool
@@ -488,6 +489,7 @@ func Load(configPath string) (Config, error) {
 		AgentlessJobsLimit:                 intEnv("AGENTLESS_JOBS_LIMIT", 50),
 		AgentlessLockSec:                   intEnv("AGENTLESS_LOCK_SEC", 60),
 		AgentlessDeliveryPriority:          boolEnv("AGENTLESS_DELIVERY_PRIORITY", false),
+		AgentlessFlushDuringPoll:           boolEnv("AGENTLESS_FLUSH_DURING_POLL", false),
 		AgentlessFlushBatch:                intEnv("AGENTLESS_FLUSH_BATCH", 100),
 		AgentlessDebug:                     strings.ToLower(getenv("AGENTLESS_DEBUG", "")) == "true",
 		AutoUpdateEnabled:                  strings.ToLower(getenv("AUTO_UPDATE_ENABLED", "")) == "true",

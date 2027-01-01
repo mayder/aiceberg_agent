@@ -1133,20 +1133,19 @@ func Run(ctx context.Context, cfg config.Config, log logger.Logger) error {
 									"name":   "agentless_poll",
 								})
 							}
-							if err := agentlessUC.PollAndRun(ctx); err != nil {
-								reportWorkerError(ctx, "agentless_collect_failed", "error", "open", err, map[string]any{
-									"source": "ticker",
-									"name":   "agentless_poll",
-								})
-							}
 						}
-						if runFlush {
-							if err := agentlessUC.Flush(ctx); err != nil {
-								reportWorkerError(ctx, "agentless_flush_failed", "error", "open", err, map[string]any{
-									"source": "ticker",
-									"name":   "agentless_flush",
-								})
-							}
+						collectErr, flushErr := agentlessUC.RunRoutine(ctx, runPoll, runFlush)
+						if collectErr != nil {
+							reportWorkerError(ctx, "agentless_collect_failed", "error", "open", collectErr, map[string]any{
+								"source": "ticker",
+								"name":   "agentless_poll",
+							})
+						}
+						if flushErr != nil {
+							reportWorkerError(ctx, "agentless_flush_failed", "error", "open", flushErr, map[string]any{
+								"source": "ticker",
+								"name":   "agentless_flush",
+							})
 						}
 					}(shouldPoll, shouldFlush)
 				}

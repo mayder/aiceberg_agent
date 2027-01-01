@@ -13,7 +13,7 @@ import (
 )
 
 // Called under flushMu. At most eight HTTP attempts, including isolation splits.
-func (uc *AgentlessHub) flushPriority(ctx context.Context) error {
+func (uc *AgentlessHub) flushPriority(ctx context.Context, remaining *int) error {
 	reader, ok := uc.outbox.(ports.AgentlessDeliveryReader)
 	if !ok {
 		return errors.New("agentless priority reader unavailable")
@@ -21,7 +21,7 @@ func (uc *AgentlessHub) flushPriority(ctx context.Context) error {
 	excluded := map[string]bool{}
 	var pending [][]entities.AgentlessObservation
 	var lastError error
-	for attempt := 0; attempt < agentlessFlushBatches; attempt++ {
+	for *remaining > 0 {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -40,6 +40,7 @@ func (uc *AgentlessHub) flushPriority(ctx context.Context) error {
 			}
 			return lastError
 		}
+		*remaining--
 		err = uc.sendDelivery(ctx, batch)
 		if err != nil {
 			lastError = err

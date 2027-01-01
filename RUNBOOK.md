@@ -1,3 +1,9 @@
+## Entrega do HUB durante sondas lentas em 01/01/2027
+
+Candidata local, desligada por padrão. No HUB autorizado, confirmar reserva por vencimento e versão assinada. Com `AGENTLESS_RESPECT_DUE_AT=true`, habilitar `AGENTLESS_FLUSH_DURING_POLL=true` apenas para o piloto e reiniciar pelo procedimento da plataforma. O ciclo que deve coletar e enviar usa o intervalo de entrega vigente, com mínimo de um segundo, e um único emissor. O limite de oito tentativas inclui as entregas parciais, as divisões por rejeição e a entrega final. Falha mantém itens sem recibo na fila e encerra o envio do ciclo. A coleta termina antes da próxima reserva.
+
+Comparar janelas de mesma duração e perfil. Medir do fim de cada amostra ao início do envio, atraso sobre vencimento por protocolo, vagas por hora, itens e bytes pendentes, pedidos HTTP, falhas e duplicatas. Se piorar a cadência, a fila ou o custo, restaurar `AGENTLESS_FLUSH_DURING_POLL=false` e reiniciar preservando o arquivo da fila. Conferir consumo dos recibos pendentes e a revisão anterior se houver reversão do binário.
+
 ## CPU/HUB e envio do relay — candidato0.8.65
 
 Flags: HUB_OUTBOX_RAW_BODY_ENABLED=true somenteHUB e RELAY_OUTBOX_ASYNC_ENABLED=true somenteRelay. False restaura materialização ou loop/timer anterior após reinício autorizado. Worker único aceita sinal só após persistência; aplicação de configuração própria continua no loop principal. Não antecipar ACK, pruning ou retry401. Pacote0.8.64/HUB e versão anterior doRelay são rollback, com outbox preservada; validar pacote assinado/plataforma anterior antes do piloto.

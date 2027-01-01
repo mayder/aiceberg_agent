@@ -494,6 +494,12 @@ A coleta SNMP preserva as categorias de timeout, autenticação e falha de
 transporte sem enviar erros brutos da biblioteca nas observações. A fixture
 verifica as saídas parciais e finais; o piloto físico segue pendente.
 
+Em 01/01, a rotina do HUB passou no ensaio de entrega durante uma sonda
+lenta. A opção exige reserva por vencimento e vem desligada. O laboratório
+confirmou a persistência após falha e o teto de oito tentativas por ciclo.
+Faltam assinatura, instalação autorizada e comparação da cadência por
+protocolo em campo. Ver TESTES.md e RUNBOOK.md.
+
 Contratos locais de políticas e recibos, seletores e projeção de latência e
 métricas dos novos protocolos foram isolados no núcleo. A integração dos
 adaptadores, da fila e das credenciais fica em entrega separada.

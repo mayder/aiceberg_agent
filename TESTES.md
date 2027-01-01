@@ -1,3 +1,9 @@
+## Entrega do HUB durante sondas lentas em 01/01/2027
+
+No piloto, em 01/01 às 16h26 UTC, as 336 últimas amostras ICMP rápidas tiveram mediana de 20 ms e p95 de 65 ms de resposta. Entre fim e início do envio a mediana foi 16 s, o p95 foi 34 s e o máximo foi 36 s. Até a recepção, a diferença entre relógios de máquinas distintas foi de 0 s na mediana e 1 s no p95. A leitura é anterior à mudança. Esses intervalos medem a rotina do HUB e não explicam isoladamente os alertas HTTPS.
+
+Teste local com detector de corrida em usecase, config e bootstrap. TestAgentlessRoutineDeliversBeforeSlowProbeCompletes reteve a segunda sonda em HTTP local até receber o primeiro check. Com fila Bolt, tanto a seleção comum quanto a prioritária enviaram o primeiro antes da liberação, depois o segundo, uma vez cada. TestAgentlessRoutineOutageRetainsBothObservations recebeu 503 e preservou os dois itens sem repetir no mesmo ciclo. TestAgentlessRoutineSharesBudgetAcrossDrains limitou nove rodadas unitárias a oito pedidos. TestAgentlessRoutineRespectsTickAndConsumesLeaseOnce conferiu coleta e entrega em ciclos diferentes e a reserva de uso único. Ainda faltam medir no piloto a cadência por protocolo e o custo de lotes menores.
+
 ## Diagnóstico de configuração — PKG-134 (08/11/2026)
 
 `go test -race ./internal/domain/configfailure ./internal/data/local/configstate ./internal/data/local/safefile ./internal/data/local/prefs ./internal/domain/usecase ./internal/interfaces/hub ./internal/interfaces/health ./internal/common/config ./internal/bootstrap` passou.
