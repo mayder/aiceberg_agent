@@ -33,3 +33,15 @@ func TestLoadAgentlessDeliveryPriorityDefaultsOffAndExplicitOptIn(t *testing.T) 
 		t.Fatal("rollback ignored")
 	}
 }
+
+func TestLoadAgentlessRoutineWorkers(t *testing.T) {
+	t.Setenv("AGENT_TOKEN", "fixture-token")
+	t.Setenv("AGENT_ENV_FILE", "")
+	for raw, want := range map[string]int{"": 0, "invalid": 0, "12": 12, "16": 16} {
+		t.Setenv("AGENTLESS_ROUTINE_WORKERS", raw)
+		cfg, err := Load("")
+		if err != nil || cfg.AgentlessRoutineWorkers != want {
+			t.Fatalf("raw=%q workers=%d error=%v", raw, cfg.AgentlessRoutineWorkers, err)
+		}
+	}
+}

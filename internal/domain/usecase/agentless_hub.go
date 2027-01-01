@@ -104,13 +104,24 @@ func (uc *AgentlessHub) PollAndRun(ctx context.Context) error {
 	return err
 }
 
+// Cached targets and manual commands keep the original pool. Only a locally
+// configured HUB with fresh leases can opt into a different routine budget.
+func (uc *AgentlessHub) batchWorkers(manual bool) int {
+	workers := uc.cfg.AgentlessRoutineWorkers
+	if manual || !uc.cfg.AgentlessRespectDueAt || workers < 1 || workers > agentlessMaxRoutineWorkers {
+		return agentlessBatchWorkers
+	}
+	return workers
+}
+
 func (uc *AgentlessHub) runJobs(ctx context.Context, jobs []entities.AgentlessJob, policy agentlessBatchPolicy) error {
 	if len(jobs) == 0 {
 		return nil
 	}
 	var appendMu sync.Mutex
-	policy.workers = agentlessBatchWorkers
+	policy.workers = uc.batchWorkers(policy.manual)
 	policy.admission = uc.probeAdmission
+	started := time.Now()
 	stats, err := runAgentlessBatch(ctx, jobs, policy, func(jobCtx context.Context, job entities.AgentlessJob) (agentlessProbeOutcome, error) {
 		return uc.runJob(jobCtx, job, &appendMu, policy.onQueued)
 	})
@@ -120,7 +131,7 @@ func (uc *AgentlessHub) runJobs(ctx context.Context, jobs []entities.AgentlessJo
 	metrics.AddAgentlessJobs(stats.dispatched)
 	uc.log.Info(logger.KV("agentless jobs executed", "batch_size", stats.dispatched,
 		"deferred", len(jobs)-stats.dispatched, "circuit_deferred", stats.circuitDeferred, "budget_deferred", stats.budgetDeferred,
-		"observation_cost", stats.observationCost, "workers", agentlessBatchWorkers))
+		"observation_cost", stats.observationCost, "workers", stats.workers, "batch_elapsed_ms", time.Since(started).Milliseconds()))
 	return nil
 }
 

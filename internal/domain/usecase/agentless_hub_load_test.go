@@ -26,7 +26,7 @@ func TestAgentlessHubMixedLoadSurvivesDeliveryOutageAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer device.Close()
-	probes := &localHubLoadProbes{firstWave: make(chan struct{}), activeByClient: map[int]int{}, calls: map[int]int{}}
+	probes := &localHubLoadProbes{waveSize: agentlessBatchWorkers, firstWave: make(chan struct{}), activeByClient: map[int]int{}, calls: map[int]int{}}
 	receipts := &localHubLoadReceipts{confirmed: map[localHubObservationKey]int{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/probe/", probes.serve)
@@ -135,6 +135,7 @@ func localHubLoadJobs(baseURL string, snmpPort int) []entities.AgentlessJob {
 }
 
 type localHubLoadProbes struct {
+	waveSize       int
 	mu             sync.Mutex
 	firstWave      chan struct{}
 	closed         bool
@@ -157,7 +158,7 @@ func (p *localHubLoadProbes) serve(w http.ResponseWriter, r *http.Request) {
 	p.calls[check]++
 	p.activeByClient[client]++
 	p.clientOverlap = p.clientOverlap || p.activeByClient[client] > 1
-	if p.active == agentlessBatchWorkers && !p.closed {
+	if p.active == p.waveSize && !p.closed {
 		close(p.firstWave)
 		p.closed = true
 	}

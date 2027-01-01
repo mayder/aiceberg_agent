@@ -19,9 +19,34 @@ func batchJob(id int, host string) entities.AgentlessJob {
 }
 
 func TestAgentlessBatchBoundsConcurrencyAndSerializesDestination(t *testing.T) {
+	for _, scenario := range []struct {
+		name        string
+		configured  int
+		due, manual bool
+		want        int
+	}{
+		{"default", 0, true, false, 8},
+		{"staged", 12, true, false, 12},
+		{"maximum", 16, true, false, 16},
+		{"reduce", 2, true, false, 2},
+		{"invalid", -1, true, false, 8},
+		{"above maximum", 17, true, false, 8},
+		{"cached targets", 16, false, false, 8},
+		{"manual", 16, true, true, 8},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			hub := AgentlessHub{cfg: config.Config{AgentlessRoutineWorkers: scenario.configured, AgentlessRespectDueAt: scenario.due}}
+			checkAgentlessBatchConcurrency(t, hub.batchWorkers(scenario.manual), scenario.want)
+		})
+	}
+	t.Run("dispatcher hard cap", func(t *testing.T) { checkAgentlessBatchConcurrency(t, 100, 16) })
+}
+
+func checkAgentlessBatchConcurrency(t *testing.T, workers, want int) {
+	t.Helper()
 	jobs := []entities.AgentlessJob{}
 	for i := 0; i < 40; i++ {
-		jobs = append(jobs, batchJob(i, fmt.Sprintf("host-%d", i%10)))
+		jobs = append(jobs, batchJob(i, fmt.Sprintf("host-%d", i%20)))
 	}
 	var mu sync.Mutex
 	active, peak, completed := 0, 0, 0
@@ -29,7 +54,7 @@ func TestAgentlessBatchBoundsConcurrencyAndSerializesDestination(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	firstWorkers := make(chan struct{})
-	stats, err := runAgentlessBatch(ctx, jobs, agentlessBatchPolicy{workers: 4, limit: len(jobs)}, func(ctx context.Context, job entities.AgentlessJob) (agentlessProbeOutcome, error) {
+	stats, err := runAgentlessBatch(ctx, jobs, agentlessBatchPolicy{workers: workers, limit: len(jobs)}, func(ctx context.Context, job entities.AgentlessJob) (agentlessProbeOutcome, error) {
 		mu.Lock()
 		if hosts[job.Endpoint.Endereco] {
 			t.Errorf("overlap for %s", job.Endpoint.Endereco)
@@ -38,7 +63,7 @@ func TestAgentlessBatchBoundsConcurrencyAndSerializesDestination(t *testing.T) {
 		active++
 		if active > peak {
 			peak = active
-			if peak == 4 {
+			if peak == want {
 				close(firstWorkers)
 			}
 		}
@@ -55,7 +80,7 @@ func TestAgentlessBatchBoundsConcurrencyAndSerializesDestination(t *testing.T) {
 		mu.Unlock()
 		return agentlessProbeReachable, nil
 	})
-	if err != nil || stats.dispatched != 40 || completed != 40 || peak != 4 {
+	if err != nil || stats.dispatched != 40 || completed != 40 || stats.workers != want || peak != want {
 		t.Fatalf("err=%v completed=%d peak=%d", err, completed, peak)
 	}
 }
@@ -181,7 +206,7 @@ func BenchmarkAgentlessBatch(b *testing.B) {
 	for i := range jobs {
 		jobs[i] = batchJob(i, fmt.Sprintf("destination-%d", i))
 	}
-	for _, workers := range []int{1, 8} {
+	for _, workers := range []int{1, 8, 16} {
 		b.Run(fmt.Sprintf("workers_%d", workers), func(b *testing.B) {
 			for i := 0; i < b.N; i++ {
 				_, err := runAgentlessBatch(context.Background(), jobs, agentlessBatchPolicy{workers: workers, limit: len(jobs)}, func(ctx context.Context, _ entities.AgentlessJob) (agentlessProbeOutcome, error) {

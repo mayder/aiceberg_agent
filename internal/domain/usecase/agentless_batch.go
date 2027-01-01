@@ -8,7 +8,10 @@ import (
 	"github.com/you/aiceberg_agent/internal/domain/entities"
 )
 
-const agentlessBatchWorkers = 8
+const (
+	agentlessBatchWorkers      = 8
+	agentlessMaxRoutineWorkers = 16
+)
 
 type agentlessBatchPolicy struct {
 	workers     int
@@ -26,6 +29,7 @@ type agentlessBatchResult struct {
 }
 
 type agentlessBatchStats struct {
+	workers         int
 	dispatched      int
 	circuitDeferred int
 	budgetDeferred  int
@@ -38,7 +42,7 @@ type agentlessJobRunner func(context.Context, entities.AgentlessJob) (agentlessP
 // error stops new work immediately and cancels probes already running.
 func runAgentlessBatch(ctx context.Context, jobs []entities.AgentlessJob, policy agentlessBatchPolicy, run agentlessJobRunner) (agentlessBatchStats, error) {
 	limit := min(max(0, policy.limit), len(jobs))
-	workers := min(max(1, policy.workers), agentlessBatchWorkers, limit)
+	workers := min(max(1, policy.workers), agentlessMaxRoutineWorkers, limit)
 	if workers == 0 {
 		return agentlessBatchStats{}, ctx.Err()
 	}
@@ -68,7 +72,7 @@ func runAgentlessBatch(ctx context.Context, jobs []entities.AgentlessJob, policy
 	count := dispatchAgentlessBatch(ctx, schedule, queue, results, workers, limit)
 	close(queue)
 	pool.Wait()
-	stats := agentlessBatchStats{dispatched: count, circuitDeferred: schedule.circuitDeferred,
+	stats := agentlessBatchStats{workers: workers, dispatched: count, circuitDeferred: schedule.circuitDeferred,
 		budgetDeferred: schedule.budgetDeferred, observationCost: schedule.reserved}
 	if firstErr != nil {
 		return stats, firstErr

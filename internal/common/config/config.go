@@ -170,6 +170,7 @@ type Config struct {
 	AgentlessOutboxPath                string
 	AgentlessOutboxMaxMB               int
 	AgentlessJobsLimit                 int
+	AgentlessRoutineWorkers            int
 	AgentlessLockSec                   int
 	AgentlessDeliveryPriority          bool
 	AgentlessFlushDuringPoll           bool
@@ -487,6 +488,7 @@ func Load(configPath string) (Config, error) {
 		AgentlessOutboxPath:                getenv("AGENTLESS_OUTBOX_PATH", "./data/agentless_outbox.db"),
 		AgentlessOutboxMaxMB:               intEnv("AGENTLESS_OUTBOX_MAX_MB", 50),
 		AgentlessJobsLimit:                 intEnv("AGENTLESS_JOBS_LIMIT", 50),
+		AgentlessRoutineWorkers:            intEnv("AGENTLESS_ROUTINE_WORKERS", 0),
 		AgentlessLockSec:                   intEnv("AGENTLESS_LOCK_SEC", 60),
 		AgentlessDeliveryPriority:          boolEnv("AGENTLESS_DELIVERY_PRIORITY", false),
 		AgentlessFlushDuringPoll:           boolEnv("AGENTLESS_FLUSH_DURING_POLL", false),

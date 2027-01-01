@@ -1,3 +1,9 @@
+## Concorrência de rotina por HUB em 01/01/2027
+
+Com AICEBERG_AGENTLESS_SUSTAINED_TEST=1 e go test -race -count=1 -v -run '^Test(LoadAgentless|Agentless)' ./internal/common/config ./internal/domain/usecase, TestAgentlessHubSustainedLoadAndRecovery passou com oito e dezesseis sondas. Os lotes de cem em loopback usaram respectivamente nove e dezessete clientes sintéticos para permitir atingir cada teto no mesmo servidor. Cada perfil confirmou 2.400 recibos únicos, fila limitada a 800 itens, recusa da coleta com fila cheia, reabertura e reenvio das cem chaves após perda da confirmação. Drenagem de 391 e 377 ms. As cargas têm cadência imposta pelo teste e números diferentes de clientes. A duração total não mede ganho de vazão no piloto.
+
+TestAgentlessBatchBoundsConcurrencyAndSerializesDestination cobriu limite reduzido, doze e dezesseis sondas, ausência de configuração, valores inválidos, alvos em cache e comando manual. O despachante limitou um pedido interno de cem a dezesseis. Em quarenta tarefas por caso, os vinte destinos repetidos respeitaram exclusão. O teste misto HTTP e SNMP seguiu com oito sondas. Conferir o piloto conforme RUNBOOK.md.
+
 ## Entrega do HUB durante sondas lentas em 01/01/2027
 
 No piloto, em 01/01 às 16h26 UTC, as 336 últimas amostras ICMP rápidas tiveram mediana de 20 ms e p95 de 65 ms de resposta. Entre fim e início do envio a mediana foi 16 s, o p95 foi 34 s e o máximo foi 36 s. Até a recepção, a diferença entre relógios de máquinas distintas foi de 0 s na mediana e 1 s no p95. A leitura é anterior à mudança. Esses intervalos medem a rotina do HUB e não explicam isoladamente os alertas HTTPS.

@@ -1,3 +1,11 @@
+## Concorrência de rotina por HUB em 01/01/2027
+
+Em um HUB de piloto autorizado, primeiro conferir versão assinada, reserva por vencimento, CPU, memória, erros e fila. Medir uma hora natural com oito coletas simultâneas e os mesmos limites de retirada e entrega. Usar o log agentless jobs executed com workers e batch_elapsed_ms para conferir a quantidade de executores do lote e a duração da coleta local incluindo filas internas. Separar tempo de espera do lote, duração da sonda e entrega ao servidor.
+
+Somente com AGENTLESS_RESPECT_DUE_AT=true, definir AGENTLESS_ROUTINE_WORKERS=12 no ambiente local do serviço e reiniciar. O intervalo aceito é de 1 a 16. Valor ausente ou inválido usa oito. O teto também considera a quantidade recebida e a folga da fila. Os comandos manuais e o modo com cache conservam oito. O ajuste não muda o intervalo, o tamanho do lote, o prazo da reserva ou a exclusão por destino.
+
+Repetir a medição por protocolo sob o mesmo perfil. Só ensaiar 16 se houver margem de CPU, memória, fila e rede. Na referência de cem posições por lote são necessários pelo menos 131 lotes cheios por hora só para os 336 ICMP rápidos. Verificar cada check contra seu prazo e incluir o custo dos demais protocolos. Se houver aumento de falhas, atraso, duplicações, uso de recursos além do aprovado ou crescimento persistente da fila, remover AGENTLESS_ROUTINE_WORKERS e reiniciar. Conferir o retorno a oito com lote suficiente e a confirmação das entregas pendentes. Preservar a fila e a configuração anterior.
+
 ## Entrega do HUB durante sondas lentas em 01/01/2027
 
 Candidata local, desligada por padrão. No HUB autorizado, confirmar reserva por vencimento e versão assinada. Com `AGENTLESS_RESPECT_DUE_AT=true`, habilitar `AGENTLESS_FLUSH_DURING_POLL=true` apenas para o piloto e reiniciar pelo procedimento da plataforma. O ciclo que deve coletar e enviar usa o intervalo de entrega vigente, com mínimo de um segundo, e um único emissor. O limite de oito tentativas inclui as entregas parciais, as divisões por rejeição e a entrega final. Falha mantém itens sem recibo na fila e encerra o envio do ciclo. A coleta termina antes da próxima reserva.

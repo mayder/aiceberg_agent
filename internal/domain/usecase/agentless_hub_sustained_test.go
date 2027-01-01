@@ -23,9 +23,16 @@ func TestAgentlessHubSustainedLoadAndRecovery(t *testing.T) {
 	if os.Getenv("AICEBERG_AGENTLESS_SUSTAINED_TEST") != "1" {
 		t.Skip("set AICEBERG_AGENTLESS_SUSTAINED_TEST=1 to run the paced loopback workload")
 	}
+	for _, workers := range []int{agentlessBatchWorkers, agentlessMaxRoutineWorkers} {
+		t.Run(fmt.Sprintf("workers_%d", workers), func(t *testing.T) { runSustainedHubLoad(t, workers) })
+	}
+}
+
+func runSustainedHubLoad(t *testing.T, workers int) {
+	t.Helper()
 	const batchSize, steadyWaves, outageWaves, resumeWaves = 100, 5, 8, 10
 	const countLimit = batchSize * outageWaves
-	probes := &localHubLoadProbes{firstWave: make(chan struct{}), activeByClient: map[int]int{}, calls: map[int]int{}}
+	probes := &localHubLoadProbes{waveSize: workers, firstWave: make(chan struct{}), activeByClient: map[int]int{}, calls: map[int]int{}}
 	receiver := &sustainedLoadReceiver{accepted: make(map[int]string)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/probe/", probes.serve)
@@ -38,7 +45,7 @@ func TestAgentlessHubSustainedLoadAndRecovery(t *testing.T) {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	started := time.Now()
-	cfg := config.Config{APIBaseURL: server.URL, AgentlessFlushBatch: batchSize, AgentlessDeliveryPriority: true}
+	cfg := config.Config{APIBaseURL: server.URL, AgentlessFlushBatch: batchSize, AgentlessDeliveryPriority: true, AgentlessRespectDueAt: true, AgentlessRoutineWorkers: workers}
 	path := filepath.Join(t.TempDir(), "agentless-sustained.db")
 	queue := openLocalHubLoadQueue(t, path)
 	newHub := func() *AgentlessHub {
@@ -55,11 +62,12 @@ func TestAgentlessHubSustainedLoadAndRecovery(t *testing.T) {
 		}
 		jobs := make([]entities.AgentlessJob, 0, batchSize)
 		for id := nextID; id < nextID+batchSize; id++ {
-			client := (id-1)%9 + 1
+			client := (id-1)%(workers+1) + 1
 			jobs = append(jobs, entities.AgentlessJob{ClienteID: client, AtivoID: id, CheckID: id, Tipo: "http",
 				Endpoint: &entities.AgentlessEndpoint{ID: id, Tipo: "url", Endereco: fmt.Sprintf("%s/probe/%d/%d", server.URL, client, id)}})
 		}
 		hub.setTargets(jobs)
+		hub.targetsExpireAt = time.Now().Add(time.Minute)
 		if err := hub.PollAndRun(ctx); err != nil {
 			t.Fatal(err)
 		}
@@ -132,7 +140,7 @@ func TestAgentlessHubSustainedLoadAndRecovery(t *testing.T) {
 	receiver.assertDelivery(t, want, batchSize)
 	probes.mu.Lock()
 	defer probes.mu.Unlock()
-	if probes.peak != agentlessBatchWorkers || probes.clientOverlap || len(probes.calls) != want {
+	if probes.peak != workers || probes.clientOverlap || len(probes.calls) != want {
 		t.Fatalf("unexpected collection load: concurrency=%d client-overlap=%t checks=%d", probes.peak, probes.clientOverlap, len(probes.calls))
 	}
 	for id := 1; id <= want; id++ {

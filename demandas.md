@@ -500,6 +500,12 @@ confirmou a persistência após falha e o teto de oito tentativas por ciclo.
 Faltam assinatura, instalação autorizada e comparação da cadência por
 protocolo em campo. Ver TESTES.md e RUNBOOK.md.
 
+Em 01/01, o HUB passou a aceitar concorrência local de rotina até
+dezesseis sondas com reserva por vencimento. O padrão continua oito.
+As duas configurações resistiram à indisponibilidade, reabertura da
+fila e perda de confirmação em laboratório. Faltam assinatura, instalação
+restrita e medição por protocolo com a carga real. Ver TESTES.md.
+
 Contratos locais de políticas e recibos, seletores e projeção de latência e
 métricas dos novos protocolos foram isolados no núcleo. A integração dos
 adaptadores, da fila e das credenciais fica em entrega separada.
