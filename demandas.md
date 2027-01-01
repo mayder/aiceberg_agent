@@ -1913,3 +1913,7 @@ Na segunda leitura agregada das últimas 2.048 observações, as 464 SNMP tinham
 ## HTTPS do HUB — tempo da conexão e da resposta em 01/01/2027
 
 No coletor universal do PKG-116, a evidência do lote 5 do Runtime PKG-20 separa a obtenção da conexão, a gravação da requisição, a espera do primeiro byte e o retorno dos cabeçalhos. Mantido o total usado pela regra de latência. Os testes com uma conexão nova e uma reutilizada passaram em loopback. A comprovação no HUB com o pacote assinado permanece aberta.
+
+## PKG-116 — Candidata assinável do HUB para fila e HTTPS em 01/01/2027
+
+A versão 0.8.72-rc.35 reúne a coleta do certificado da primeira resposta verificada, etapas de HTTPS, horário de início da coleta e controles opcionais de rotina. Entrega coordenada com o Runtime PKG-20 e PKG-22. Preservar horários, alvos e limites. A primeira implantação se restringe ao HUB já autorizado. A validade e a latência dependem do primeiro recibo em campo.
