@@ -1909,3 +1909,7 @@ A integração com a regra de validade do Runtime usa a primeira conexão HTTPS 
 Na amostra de 2.048 observações de três HUBs, 528 tinham início mensurável na entrega. O Agente passou a conservar o início das sondas sem segmento na fila e em delivery_timing. A ordem, o agrupamento e a identidade dos segmentos continuam definidos pelos campos originais. Falta validar a versão assinada em campo, inclusive com diagnóstico contemporâneo da fila no início e no fim da janela.
 
 Na segunda leitura agregada das últimas 2.048 observações, as 464 SNMP tinham início e fim válidos. As outras 1.584 informavam duração da sonda e fim do segmento. Foram 1.503 ICMP, 69 HTTP, seis TCP, três PostgreSQL e três MySQL. No SNMP, 95% das coletas levaram até 15.113 ms. O percentil 95 entre conclusão e envio atingiu 53 s tanto no ICMP quanto no SNMP. Esses dois intervalos usam o relógio do próprio HUB. O único diagnóstico com orçamento da fila em 56 recibos estava 577 horas atrás. A medição da capacidade atual segue aberta.
+
+## HTTPS do HUB — tempo da conexão e da resposta em 01/01/2027
+
+No coletor universal do PKG-116, a evidência do lote 5 do Runtime PKG-20 separa a obtenção da conexão, a gravação da requisição, a espera do primeiro byte e o retorno dos cabeçalhos. Mantido o total usado pela regra de latência. Os testes com uma conexão nova e uma reutilizada passaram em loopback. A comprovação no HUB com o pacote assinado permanece aberta.

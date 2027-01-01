@@ -35,7 +35,7 @@ func TestHTTPSObservationReportsLeafWithoutExtraRequest(t *testing.T) {
 	if !ok || days > remaining(start) || days < remaining(end) || obs.Status != "ok" || hits.Load() != 1 || obs.Payload["status_code"] != http.StatusNoContent {
 		t.Fatal("verified HTTPS response lost its measurement or repeated the request")
 	}
-	if len(obs.Payload) != 3 || obs.Payload["status"] != "204 No Content" {
+	if len(obs.Payload) != 4 || obs.Payload["https_timing_v1"] == nil || obs.Payload["status"] != "204 No Content" {
 		t.Fatal("unexpected HTTP metadata")
 	}
 	data, err := json.Marshal(obs)

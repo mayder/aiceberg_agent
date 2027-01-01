@@ -261,8 +261,13 @@ func runHTTP(ctx context.Context, job entities.AgentlessJob) Result {
 	if err != nil {
 		return Result{Status: "fail", Code: "http_request", Message: "requisição HTTP inválida"}
 	}
+	var timing httpsTiming
+	if strings.EqualFold(job.Tipo, "https") {
+		req = timing.trace(req)
+	}
 	resp, err := client.Do(req)
-	latency := int(time.Since(start).Milliseconds())
+	end := time.Now()
+	latency := int(end.Sub(start).Milliseconds())
 	if err != nil {
 		return Result{Status: "fail", LatencyMs: latency, Code: "http_fail", Message: "consulta HTTP falhou", failure: err}
 	}
@@ -276,7 +281,8 @@ func runHTTP(ctx context.Context, job entities.AgentlessJob) Result {
 		"status":      status,
 	}
 	if strings.EqualFold(job.Tipo, "https") {
-		addHTTPSExpiry(payload, resp, time.Now())
+		addHTTPSExpiry(payload, resp, end)
+		timing.record(payload, resp, start, end)
 	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 400 {
 		return Result{Status: "ok", LatencyMs: latency, Payload: payload}

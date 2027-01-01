@@ -2291,3 +2291,9 @@ TestHTTPSObservationReportsLeafWithoutExtraRequest conferiu uma chamada no servi
 ## Início da coleta do HUB por tentativa em 31/12/2026
 
 TestTCPMonitoringUsesOneExistingConnection registra o início da sonda TCP e confere que a coleta permanece sem segmento. TestDeliverySelectionParityRestartSequenceAndFairness reabre a fila Bolt e compara com a fila em memória. Um início anterior à observação preserva a exclusão pela chave original. TestAgentlessAttemptTimingIsExplicitUTCWithoutMutatingObservation envia duas vezes o mesmo lote ao servidor local. Confere tempo original de SNMP, início UTC da sonda, ausência de início inventado para itens antigos e novo instante de envio na tentativa seguinte. Testes focados com detector de corrida aprovados.
+
+## HTTPS do HUB — etapas da latência do mesmo pedido em 01/01/2027
+
+Reprodução inicial com TestHTTPSStageTimingSingleProbe falhou por ausência das etapas. Em TLS local o servidor aguardou 15 ms antes dos cabeçalhos. O ensaio exigiu espera observável de pelo menos 10 ms, conexão nova e depois reutilizada, uma chamada por leitura, soma das etapas dentro do arredondamento, ausência de destino e consulta no payload. No redirecionamento, quatro requisições no total para três verificações. O recibo manteve a validade sem misturar as etapas dos destinos.
+
+Com go test -race -count=1 ./internal/platform/agentless ./internal/data/remote -run 'TestHTTPS|TestHTTPObservation|TestAgentlessHubClientSendObservations|TestAgentlessAttemptTiming|TestAgentlessHubClientUsesStableObservation' passaram os casos de latência, resposta não confiável, consumo de métricas, envio e reentrega. Recusados seis traços incompletos, ambíguos ou sem confiança. Sem nova leitura de cliente.
